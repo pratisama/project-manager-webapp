@@ -1,108 +1,174 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
-import { StatCard } from './StatCard';
-import { RecentCanvasesCard } from './RecentCanvasesCard';
-import { ActiveProjectsCard } from './ActiveProjectsCard';
-import { DueTasksCard } from './DueTasksCard';
-import { QuickCaptureCard } from './QuickCaptureCard';
+import { useUIStore } from '@/stores/uiStore';
+import { Button } from '@/components/ui/button';
 import {
-  Layers,
-  FolderGit2,
-  CheckSquare,
-  Lightbulb,
-  Compass,
+  Folder,
+  Plus,
+  Search,
+  Star,
+  Clock,
+  ArrowRight,
 } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
-  // Live reactive IndexedDB queries
-  const canvases = useLiveQuery(() => db.canvases.toArray(), []) || [];
-  const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
-  const tasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
-  const ideas = useLiveQuery(() => db.ideas.toArray(), []) || [];
-  const resources = useLiveQuery(() => db.resources.toArray(), []) || [];
+  const navigate = useNavigate();
+  const { openModal, openTab, setActiveTab } = useUIStore();
 
-  // Metrics
-  const activeProjects = projects.filter((p) => p.status === 'active' || p.status === 'planning');
-  const pendingTasks = tasks.filter((t) => t.status !== 'done');
-  const recentCanvases = [...canvases]
+  const allCanvases = useLiveQuery(() => db.canvases.toArray(), []) || [];
+
+  const recentCanvases = [...allCanvases]
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, 5);
+    .slice(0, 6);
+
+  const favoriteCanvases = allCanvases.filter((c) => c.isFavorite);
+
+  const handleOpenCanvas = (canvas: { id: string; title: string }) => {
+    openTab({ id: canvas.id, title: canvas.title });
+    setActiveTab(canvas.id);
+    navigate(`/canvas/${canvas.id}`);
+  };
+
+  const getParentTitle = (parentId: string | null) => {
+    if (!parentId) return null;
+    const parent = allCanvases.find((c) => c.id === parentId);
+    return parent ? parent.title : null;
+  };
+
+  const formatRelativeTime = (timestamp: number) => {
+    const diff = Date.now() - timestamp;
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return 'Just now';
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    return `${days}d ago`;
+  };
 
   return (
-    <div className="p-6 md:p-8 space-y-6 max-w-7xl mx-auto animate-fade-in">
-      {/* Welcome Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-space-800/80">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
-            <span>Welcome to Your Universe</span>
-            <span className="flex h-2 w-2 relative">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rhea-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-rhea-500"></span>
-            </span>
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Organise non-linear programming projects, exploratory ideas, and technology learning.
-          </p>
-        </div>
+    <div className="max-w-3xl mx-auto py-12 px-6 space-y-10 animate-fade-in select-none">
+      {/* Quiet Welcome Header */}
+      <div className="space-y-3">
+        <h1 className="text-2xl font-medium tracking-tight text-content-primary">
+          Workspace
+        </h1>
+        <p className="text-xs text-content-secondary max-w-lg leading-relaxed">
+          A quiet, visual environment for non-linear thoughts, codebases, and systems.
+        </p>
 
-        <div className="flex items-center gap-2 text-xs font-mono text-slate-600 dark:text-slate-400 bg-white dark:bg-space-900 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-space-800 shadow-sm">
-          <Compass className="h-3.5 w-3.5 text-stellar-500" />
-          <span>Local-First Workspace</span>
+        {/* Primary Actions */}
+        <div className="flex items-center gap-2.5 pt-2">
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => openModal('quick-create', { type: 'canvas' })}
+          >
+            <span>New Canvas</span>
+          </Button>
+
+          <Button
+            variant="default"
+            size="sm"
+            leftIcon={<Search className="h-3.5 w-3.5 text-content-muted" />}
+            onClick={() => openModal('search')}
+          >
+            <span>Search (Ctrl+K)</span>
+          </Button>
         </div>
       </div>
 
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="Canvases"
-          value={canvases.length}
-          subtitle="Hierarchical workspaces"
-          icon={<Layers className="h-5 w-5" />}
-          color="#6366f1"
-        />
-        <StatCard
-          title="Active Projects"
-          value={activeProjects.length}
-          subtitle={`${projects.length} total projects`}
-          icon={<FolderGit2 className="h-5 w-5" />}
-          color="#0ea5e9"
-        />
-        <StatCard
-          title="Pending Tasks"
-          value={pendingTasks.length}
-          subtitle={`${tasks.filter((t) => t.status === 'done').length} completed`}
-          icon={<CheckSquare className="h-5 w-5" />}
-          color="#10b981"
-        />
-        <StatCard
-          title="Ideas & Sparks"
-          value={ideas.length}
-          subtitle={`${resources.length} resources saved`}
-          icon={<Lightbulb className="h-5 w-5" />}
-          color="#f59e0b"
-        />
-      </div>
+      {/* Favorites Quick Access (if any exist) */}
+      {favoriteCanvases.length > 0 && (
+        <div className="space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-content-muted flex items-center gap-1.5">
+            <Star className="h-3 w-3 text-amber-500 fill-amber-500" />
+            <span>Favorites</span>
+          </h2>
 
-      {/* Quick Capture Bar */}
-      <QuickCaptureCard />
+          <div className="flex flex-wrap gap-2">
+            {favoriteCanvases.map((canvas) => (
+              <button
+                key={canvas.id}
+                onClick={() => handleOpenCanvas(canvas)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-md border border-line-subtle bg-panel hover:bg-surface hover:border-line-strong text-xs text-content-primary transition-colors shadow-subtle"
+              >
+                <Folder className="h-3.5 w-3.5 text-amber-500" />
+                <span>{canvas.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
-      {/* Main Dashboard Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left column: Recent Canvases */}
-        <div className="lg:col-span-1">
-          <RecentCanvasesCard canvases={recentCanvases} />
+      {/* Continue Working / Recent Canvases */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between pb-1 border-b border-line-subtle">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-content-muted flex items-center gap-1.5">
+            <Clock className="h-3 w-3" />
+            <span>Continue Working</span>
+          </h2>
+          <span className="text-[11px] text-content-muted">
+            {allCanvases.length} total {allCanvases.length === 1 ? 'canvas' : 'canvases'}
+          </span>
         </div>
 
-        {/* Center column: Active Projects */}
-        <div className="lg:col-span-1">
-          <ActiveProjectsCard projects={activeProjects.slice(0, 4)} tasks={tasks} />
-        </div>
+        {recentCanvases.length === 0 ? (
+          <div className="py-12 text-center rounded-lg border border-dashed border-line-subtle text-xs text-content-muted">
+            <p>No canvases yet.</p>
+            <button
+              onClick={() => openModal('quick-create', { type: 'canvas' })}
+              className="mt-2 text-accent hover:underline text-xs"
+            >
+              + Create your first canvas
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-line-subtle rounded-lg border border-line-subtle bg-panel shadow-subtle overflow-hidden">
+            {recentCanvases.map((canvas) => {
+              const parentTitle = getParentTitle(canvas.parentId);
 
-        {/* Right column: Due Tasks */}
-        <div className="lg:col-span-1">
-          <DueTasksCard tasks={pendingTasks.slice(0, 5)} />
-        </div>
+              return (
+                <div
+                  key={canvas.id}
+                  onClick={() => handleOpenCanvas(canvas)}
+                  className="group flex items-center justify-between px-4 py-3 hover:bg-surface cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <Folder className="h-4 w-4 shrink-0 text-amber-500/90 group-hover:text-amber-500" />
+                    <div className="flex flex-col min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-content-primary truncate">
+                          {canvas.title}
+                        </span>
+                        {parentTitle && (
+                          <span className="text-[10px] text-content-muted font-mono truncate">
+                            in {parentTitle}
+                          </span>
+                        )}
+                      </div>
+                      {canvas.description && (
+                        <span className="text-[11px] text-content-secondary truncate">
+                          {canvas.description}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0 ml-4">
+                    <span className="text-[11px] text-content-muted font-mono">
+                      {formatRelativeTime(canvas.updatedAt)}
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-content-muted group-hover:text-content-primary group-hover:translate-x-0.5 transition-all" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

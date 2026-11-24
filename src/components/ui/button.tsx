@@ -26,31 +26,31 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ref
   ) => {
     const baseStyles =
-      'inline-flex items-center justify-center font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rhea-500/50 disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.98]';
+      'inline-flex items-center justify-center font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.99]';
 
     const variants = {
       default:
-        'bg-space-800 hover:bg-space-750 text-slate-200 border border-space-700/80 hover:border-space-600 shadow-sm dark:bg-space-850 dark:hover:bg-space-800 dark:border-space-700',
+        'bg-surface hover:bg-surface-hover text-content-primary border border-line-subtle shadow-subtle',
       primary:
-        'bg-rhea-600 hover:bg-rhea-500 text-white shadow-glow-sm hover:shadow-glow-md border border-rhea-400/30',
+        'bg-accent hover:bg-accent-hover text-white shadow-subtle border border-accent',
       secondary:
-        'bg-space-750 hover:bg-space-700 text-slate-100 border border-transparent dark:bg-space-800 dark:hover:bg-space-750',
+        'bg-surface-hover hover:bg-surface-active text-content-primary border border-line-subtle',
       outline:
-        'bg-transparent hover:bg-space-800/40 text-slate-300 border border-space-700 hover:border-space-600 dark:hover:bg-space-850/60 dark:text-slate-300 dark:border-space-700',
+        'bg-transparent hover:bg-surface text-content-primary border border-line-subtle',
       ghost:
-        'bg-transparent hover:bg-space-800/50 text-slate-300 hover:text-slate-100 dark:hover:bg-space-800/60 dark:text-slate-400 dark:hover:text-slate-100',
+        'bg-transparent hover:bg-surface-hover text-content-secondary hover:text-content-primary',
       danger:
-        'bg-flare-600/90 hover:bg-flare-500 text-white shadow-sm border border-flare-400/30',
+        'bg-red-800/80 hover:bg-red-700 text-white border border-red-700/50',
       subtle:
-        'bg-rhea-500/10 hover:bg-rhea-500/20 text-rhea-400 dark:text-rhea-300 border border-rhea-500/20',
+        'bg-accent/10 hover:bg-accent/20 text-accent border border-accent/20',
     };
 
     const sizes = {
       xs: 'text-xs px-2 py-1 rounded gap-1.5 h-6',
       sm: 'text-xs px-2.5 py-1.5 rounded-md gap-1.5 h-7',
-      md: 'text-sm px-3.5 py-2 rounded-lg gap-2 h-9',
-      lg: 'text-base px-5 py-2.5 rounded-xl gap-2.5 h-11',
-      icon: 'h-8 w-8 rounded-lg p-0 flex items-center justify-center',
+      md: 'text-sm px-3.5 py-1.5 rounded-md gap-2 h-8',
+      lg: 'text-sm px-4 py-2 rounded-lg gap-2 h-10',
+      icon: 'h-7 w-7 rounded-md p-0 flex items-center justify-center',
     };
 
     return (
@@ -61,7 +61,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {...props}
       >
         {isLoading ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
           leftIcon && <span className="inline-flex shrink-0">{leftIcon}</span>
         )}

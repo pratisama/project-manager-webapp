@@ -38,19 +38,19 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen flex items-center justify-center p-6 bg-space-950 text-slate-100">
-          <div className="max-w-md w-full rounded-2xl border border-flare-500/30 bg-space-900/90 p-6 shadow-2xl backdrop-blur-md">
-            <div className="flex items-center gap-3 text-flare-400 mb-4">
-              <div className="p-2.5 rounded-xl bg-flare-500/10 border border-flare-500/20">
-                <AlertTriangle className="h-6 w-6" />
+        <div className="min-h-screen flex items-center justify-center p-6 bg-base text-content-primary">
+          <div className="max-w-md w-full rounded-xl border border-line-strong bg-panel p-6 shadow-dropdown">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2 rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20">
+                <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-semibold text-lg text-slate-100">Cosmic Disruption</h3>
-                <p className="text-xs text-slate-400">An unexpected system state occurred</p>
+                <h3 className="font-semibold text-sm text-content-primary">Application Notice</h3>
+                <p className="text-xs text-content-secondary">An unexpected error occurred in this view</p>
               </div>
             </div>
 
-            <p className="text-sm text-slate-300 mb-4 leading-relaxed bg-space-950/70 p-3 rounded-lg border border-space-800 font-mono text-xs overflow-x-auto">
+            <p className="text-xs text-content-secondary mb-4 leading-relaxed bg-surface p-3 rounded-md border border-line-subtle font-mono overflow-x-auto">
               {this.state.error?.message || 'Unknown runtime error occurred.'}
             </p>
 
@@ -58,10 +58,10 @@ export class ErrorBoundary extends Component<Props, State> {
               <Button
                 variant="primary"
                 size="sm"
-                leftIcon={<RefreshCw className="h-4 w-4" />}
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
                 onClick={this.handleReset}
               >
-                Reload Universe
+                Reload Workspace
               </Button>
             </div>
           </div>

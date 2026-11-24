@@ -4,30 +4,23 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
 import { useUIStore } from '@/stores/uiStore';
 import { Dialog } from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
-import type { EntityType } from '@/types/entities';
 import {
   Search,
   Folder,
-  FolderGit2,
-  CheckSquare,
-  Lightbulb,
-  FileText,
-  Link2,
   ArrowRight,
 } from 'lucide-react';
+import { cn } from '@/utils/cn';
 
 interface SearchResultItem {
   id: string;
-  type: EntityType;
   title: string;
   subtitle?: string;
-  canvasId?: string;
+  canvasId: string;
 }
 
 export const SearchModal: React.FC = () => {
   const navigate = useNavigate();
-  const { activeModal, closeModal, openModal } = useUIStore();
+  const { activeModal, closeModal, openModal, openTab, setActiveTab } = useUIStore();
   const isOpen = activeModal === 'search';
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -49,220 +42,114 @@ export const SearchModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, closeModal, openModal]);
 
-  // Live queries across entities
+  // Live queries across canvases
   const canvases = useLiveQuery(() => db.canvases.toArray(), []) || [];
-  const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
-  const tasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
-  const ideas = useLiveQuery(() => db.ideas.toArray(), []) || [];
-  const notes = useLiveQuery(() => db.notes.toArray(), []) || [];
-  const resources = useLiveQuery(() => db.resources.toArray(), []) || [];
 
   // Filtered results
   const results = useMemo<SearchResultItem[]>(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
-      // Show recent items when no query
-      return [
-        ...canvases.slice(0, 3).map((c) => ({
-          id: c.id,
-          type: 'canvas' as EntityType,
-          title: c.title,
-          subtitle: c.description || 'Canvas',
-          canvasId: c.id,
-        })),
-        ...projects.slice(0, 3).map((p) => ({
-          id: p.id,
-          type: 'project' as EntityType,
-          title: p.title,
-          subtitle: p.technologies?.join(', ') || 'Project',
-          canvasId: p.canvasId,
-        })),
-      ];
+      return canvases.slice(0, 6).map((c) => ({
+        id: c.id,
+        title: c.title,
+        subtitle: c.description || 'Canvas',
+        canvasId: c.id,
+      }));
     }
 
-    const items: SearchResultItem[] = [];
+    return canvases
+      .filter((c) => c.title.toLowerCase().includes(q) || c.description?.toLowerCase().includes(q))
+      .map((c) => ({
+        id: c.id,
+        title: c.title,
+        subtitle: c.description || 'Canvas',
+        canvasId: c.id,
+      }));
+  }, [canvases, query]);
 
-    canvases.forEach((c) => {
-      if (c.title.toLowerCase().includes(q) || c.description?.toLowerCase().includes(q)) {
-        items.push({
-          id: c.id,
-          type: 'canvas',
-          title: c.title,
-          subtitle: c.description,
-          canvasId: c.id,
-        });
-      }
-    });
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [results]);
 
-    projects.forEach((p) => {
-      if (
-        p.title.toLowerCase().includes(q) ||
-        p.description?.toLowerCase().includes(q) ||
-        p.technologies?.some((t) => t.toLowerCase().includes(q))
-      ) {
-        items.push({
-          id: p.id,
-          type: 'project',
-          title: p.title,
-          subtitle: `${p.status} • ${p.technologies.slice(0, 3).join(', ')}`,
-          canvasId: p.canvasId,
-        });
-      }
-    });
-
-    tasks.forEach((t) => {
-      if (t.title.toLowerCase().includes(q) || t.description?.toLowerCase().includes(q)) {
-        items.push({
-          id: t.id,
-          type: 'task',
-          title: t.title,
-          subtitle: `${t.status} • ${t.priority} priority`,
-          canvasId: t.canvasId,
-        });
-      }
-    });
-
-    ideas.forEach((i) => {
-      if (i.title.toLowerCase().includes(q) || i.description?.toLowerCase().includes(q)) {
-        items.push({
-          id: i.id,
-          type: 'idea',
-          title: i.title,
-          subtitle: i.tags?.join(', ') || 'Idea',
-          canvasId: i.canvasId,
-        });
-      }
-    });
-
-    resources.forEach((r) => {
-      if (r.title.toLowerCase().includes(q) || r.description?.toLowerCase().includes(q)) {
-        items.push({
-          id: r.id,
-          type: 'resource',
-          title: r.title,
-          subtitle: r.url || r.type,
-          canvasId: r.canvasId,
-        });
-      }
-    });
-
-    notes.forEach((n) => {
-      if (n.title.toLowerCase().includes(q) || n.content?.toLowerCase().includes(q)) {
-        items.push({
-          id: n.id,
-          type: 'note',
-          title: n.title,
-          subtitle: n.content.slice(0, 40),
-          canvasId: n.canvasId,
-        });
-      }
-    });
-
-    return items.slice(0, 20);
-  }, [query, canvases, projects, tasks, ideas, notes, resources]);
+  if (!isOpen) return null;
 
   const handleSelect = (item: SearchResultItem) => {
+    openTab({ id: item.canvasId, title: item.title });
+    setActiveTab(item.canvasId);
+    navigate(`/canvas/${item.canvasId}`);
     closeModal();
-    if (item.type === 'canvas') {
-      navigate(`/canvas/${item.id}`);
-    } else if (item.canvasId) {
-      navigate(`/canvas/${item.canvasId}`);
-    } else {
-      navigate('/');
-    }
+    setQuery('');
   };
 
-  const getItemIcon = (type: EntityType) => {
-    switch (type) {
-      case 'canvas':
-        return <Folder className="h-4 w-4 text-rhea-400" />;
-      case 'project':
-        return <FolderGit2 className="h-4 w-4 text-stellar-400" />;
-      case 'task':
-        return <CheckSquare className="h-4 w-4 text-aurora-400" />;
-      case 'idea':
-        return <Lightbulb className="h-4 w-4 text-nebula-400" />;
-      case 'note':
-        return <FileText className="h-4 w-4 text-slate-300" />;
-      case 'resource':
-        return <Link2 className="h-4 w-4 text-flare-400" />;
-    }
-  };
-
-  const getBadgeVariant = (type: EntityType) => {
-    switch (type) {
-      case 'canvas':
-        return 'primary';
-      case 'project':
-        return 'info';
-      case 'task':
-        return 'success';
-      case 'idea':
-        return 'warning';
-      case 'resource':
-        return 'danger';
-      default:
-        return 'default';
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev + 1) % Math.max(1, results.length));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setSelectedIndex((prev) => (prev - 1 + results.length) % Math.max(1, results.length));
+    } else if (e.key === 'Enter' && results[selectedIndex]) {
+      e.preventDefault();
+      handleSelect(results[selectedIndex]);
     }
   };
 
   return (
     <Dialog isOpen={isOpen} onClose={closeModal} maxWidth="lg" className="p-0 overflow-hidden">
-      {/* Search Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-space-800 bg-space-950/60">
-        <Search className="h-5 w-5 text-slate-400 shrink-0" />
+      <div className="flex items-center px-4 py-3 border-b border-line-subtle gap-3">
+        <Search className="h-4 w-4 text-content-muted shrink-0" />
         <input
+          autoFocus
           type="text"
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setSelectedIndex(0);
-          }}
-          placeholder="Search canvases, projects, tasks, ideas across your universe... (Ctrl+K)"
-          autoFocus
-          className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Search canvases..."
+          className="w-full bg-transparent text-sm text-content-primary placeholder:text-content-muted focus:outline-none"
         />
-        <Badge variant="outline" size="sm" className="hidden sm:inline-flex font-mono text-[10px]">
-          ESC to exit
-        </Badge>
+        <kbd className="font-mono text-[10px] text-content-muted px-1.5 py-0.5 rounded border border-line-subtle">
+          ESC
+        </kbd>
       </div>
 
-      {/* Results List */}
-      <div className="max-h-[380px] overflow-y-auto p-2 divide-y divide-space-800/40">
+      <div className="max-h-80 overflow-y-auto p-2">
         {results.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-400">
-            No entities matching <span className="text-slate-200 font-mono">"{query}"</span>
+          <div className="py-8 text-center text-xs text-content-muted">
+            No canvases matching &ldquo;{query}&rdquo;
           </div>
         ) : (
-          results.map((item, idx) => (
-            <div
-              key={`${item.type}-${item.id}`}
-              onClick={() => handleSelect(item)}
-              onMouseEnter={() => setSelectedIndex(idx)}
-              className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer transition-colors duration-150 ${
-                selectedIndex === idx ? 'bg-space-800/90 text-slate-100' : 'text-slate-300 hover:bg-space-850'
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="p-1.5 rounded-md bg-space-800/70 shrink-0 border border-space-700/50">
-                  {getItemIcon(item.type)}
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <span className="text-xs font-medium text-slate-200 truncate">{item.title}</span>
-                  {item.subtitle && (
-                    <span className="text-[11px] text-slate-400 truncate">{item.subtitle}</span>
+          <div className="space-y-1">
+            {results.map((item, idx) => {
+              const isSelected = idx === selectedIndex;
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => handleSelect(item)}
+                  onMouseEnter={() => setSelectedIndex(idx)}
+                  className={cn(
+                    'flex items-center justify-between p-2.5 rounded-md cursor-pointer text-xs transition-colors',
+                    isSelected
+                      ? 'bg-surface text-content-primary'
+                      : 'text-content-secondary hover:bg-surface-hover'
                   )}
-                </div>
-              </div>
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-medium text-content-primary truncate">{item.title}</span>
+                      {item.subtitle && (
+                        <span className="text-[11px] text-content-muted truncate">{item.subtitle}</span>
+                      )}
+                    </div>
+                  </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <Badge variant={getBadgeVariant(item.type)} size="sm">
-                  {item.type}
-                </Badge>
-                <ArrowRight className="h-3.5 w-3.5 text-slate-500" />
-              </div>
-            </div>
-          ))
+                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                    <ArrowRight className="h-3.5 w-3.5 text-content-muted" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
     </Dialog>

@@ -7,7 +7,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({ className, ...props }) => {
   return (
     <div
       className={cn(
-        'animate-pulse rounded-md bg-space-800/80 dark:bg-space-850/80',
+        'animate-pulse rounded bg-surface-hover',
         className
       )}
       {...props}

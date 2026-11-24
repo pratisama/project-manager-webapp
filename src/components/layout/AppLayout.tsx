@@ -2,23 +2,27 @@ import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '@/components/sidebar/Sidebar';
 import { Topbar } from '@/components/topbar/Topbar';
+import { TabBar } from '@/components/navigation/TabBar';
 import { SearchModal } from '@/components/topbar/SearchModal';
 import { QuickCreateModal } from '@/components/topbar/QuickCreateModal';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 
 export const AppLayout: React.FC = () => {
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 dark:bg-space-950 text-slate-900 dark:text-slate-100">
+    <div className="flex h-screen w-screen overflow-hidden bg-base text-content-primary">
       {/* Persistent Left Sidebar */}
       <Sidebar />
 
       {/* Main Viewport Container */}
       <div className="flex flex-col flex-1 min-w-0 h-screen overflow-hidden">
-        {/* Topbar Navigation & Global Search */}
+        {/* Topbar Navigation & Global Controls */}
         <Topbar />
 
-        {/* Dynamic Route Viewport with Error Boundary */}
-        <main className="flex-1 overflow-y-auto bg-slate-50/60 dark:bg-space-950 relative space-grid-pattern">
+        {/* Browser-style Canvas Tab Strip */}
+        <TabBar />
+
+        {/* Dynamic Route Viewport with Infinite Canvas dot grid texture */}
+        <main className="flex-1 overflow-y-auto bg-base relative canvas-grid-pattern">
           <ErrorBoundary>
             <Outlet />
           </ErrorBoundary>

@@ -6,6 +6,12 @@ export type PriorityLevel = 'low' | 'medium' | 'high';
 
 export type TaskStatus = 'backlog' | 'todo' | 'in-progress' | 'done';
 
+export interface CanvasViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
 export interface Canvas {
   id: string;
   title: string;
@@ -16,6 +22,7 @@ export interface Canvas {
   isFavorite?: boolean;
   createdAt: number;
   updatedAt: number;
+  viewport?: CanvasViewport;
   layoutPrefs?: {
     grid?: boolean;
     snapToGrid?: boolean;

@@ -22,15 +22,15 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center p-8 text-center rounded-xl border border-dashed border-space-750/70 bg-space-900/30',
+        'flex flex-col items-center justify-center p-8 text-center rounded-lg border border-dashed border-line-subtle bg-panel/40',
         className
       )}
     >
-      <div className="p-3 mb-3 rounded-2xl bg-space-800/60 border border-space-700/60 text-slate-400">
+      <div className="p-2.5 mb-2.5 rounded-lg bg-surface text-content-muted border border-line-subtle">
         {icon}
       </div>
-      <h4 className="text-sm font-semibold text-slate-200 mb-1">{title}</h4>
-      <p className="text-xs text-slate-400 max-w-sm mb-4 leading-relaxed">{description}</p>
+      <h4 className="text-xs font-semibold text-content-primary mb-1">{title}</h4>
+      <p className="text-xs text-content-muted max-w-sm mb-4 leading-relaxed">{description}</p>
       {actionLabel && onAction && (
         <Button variant="default" size="sm" onClick={onAction}>
           {actionLabel}

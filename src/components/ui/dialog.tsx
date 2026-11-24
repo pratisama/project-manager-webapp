@@ -53,7 +53,7 @@ export const Dialog: React.FC<DialogProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-space-950/80 backdrop-blur-sm transition-opacity animate-fade-in"
+        className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity animate-fade-in"
         onClick={onClose}
       />
 
@@ -62,15 +62,14 @@ export const Dialog: React.FC<DialogProps> = ({
         role="dialog"
         aria-modal="true"
         className={cn(
-          'relative z-50 w-full rounded-2xl border border-space-700/80 bg-space-900 p-6 text-slate-100 shadow-2xl animate-fade-in',
-          'dark:bg-space-900/95 dark:border-space-750',
+          'relative z-50 w-full rounded-xl border border-line-strong bg-panel p-5 text-content-primary shadow-dropdown animate-fade-in',
           maxWidths[maxWidth],
           className
         )}
       >
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 hover:bg-space-800 hover:text-slate-100 transition-colors"
+          className="absolute right-3.5 top-3.5 rounded p-1 text-content-muted hover:bg-surface-hover hover:text-content-primary transition-colors"
           aria-label="Close dialog"
         >
           <X className="h-4 w-4" />
@@ -78,8 +77,8 @@ export const Dialog: React.FC<DialogProps> = ({
 
         {(title || description) && (
           <div className="mb-4 pr-6">
-            {title && <h2 className="text-lg font-semibold tracking-tight text-slate-100">{title}</h2>}
-            {description && <p className="mt-1 text-xs text-slate-400">{description}</p>}
+            {title && <h2 className="text-sm font-semibold tracking-tight text-content-primary">{title}</h2>}
+            {description && <p className="mt-0.5 text-xs text-content-secondary leading-normal">{description}</p>}
           </div>
         )}
 

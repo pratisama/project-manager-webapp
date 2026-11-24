@@ -13,30 +13,30 @@ export const Badge: React.FC<BadgeProps> = ({
   children,
   ...props
 }) => {
-  const baseStyles = 'inline-flex items-center font-medium select-none rounded-full transition-colors';
+  const baseStyles = 'inline-flex items-center font-medium select-none rounded transition-colors';
 
   const variants = {
     default:
-      'bg-space-800 text-slate-300 border border-space-700/60 dark:bg-space-850 dark:text-slate-300 dark:border-space-700',
+      'bg-surface text-content-secondary border border-line-subtle',
     primary:
-      'bg-rhea-500/15 text-rhea-400 border border-rhea-500/30 dark:bg-rhea-500/20 dark:text-rhea-300',
+      'bg-accent/15 text-accent border border-accent/25',
     success:
-      'bg-aurora-500/15 text-aurora-400 border border-aurora-500/30 dark:bg-aurora-500/20 dark:text-aurora-400',
+      'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25',
     warning:
-      'bg-nebula-500/15 text-nebula-400 border border-nebula-500/30 dark:bg-nebula-500/20 dark:text-nebula-400',
+      'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25',
     danger:
-      'bg-flare-500/15 text-flare-400 border border-flare-500/30 dark:bg-flare-500/20 dark:text-flare-400',
+      'bg-red-500/15 text-red-700 dark:text-red-400 border border-red-500/25',
     info:
-      'bg-stellar-500/15 text-stellar-400 border border-stellar-500/30 dark:bg-stellar-500/20 dark:text-stellar-300',
+      'bg-surface-hover text-content-secondary border border-line-subtle',
     outline:
-      'bg-transparent text-slate-400 border border-space-700 dark:border-space-700/80',
+      'bg-transparent text-content-muted border border-line-subtle',
     subtle:
-      'bg-space-750/50 text-slate-400 border-none dark:bg-space-800/60 dark:text-slate-400',
+      'bg-surface text-content-muted border-none',
   };
 
   const sizes = {
-    sm: 'text-[11px] px-2 py-0.5 gap-1',
-    md: 'text-xs px-2.5 py-1 gap-1.5',
+    sm: 'text-[10px] px-1.5 py-0.5 gap-1',
+    md: 'text-xs px-2 py-0.5 gap-1.5',
   };
 
   return (

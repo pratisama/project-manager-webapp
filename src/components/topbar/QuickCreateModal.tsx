@@ -2,36 +2,20 @@ import React, { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
 import { canvasRepository } from '@/database/repositories/canvasRepository';
-import { projectRepository } from '@/database/repositories/projectRepository';
-import { taskRepository } from '@/database/repositories/taskRepository';
-import { ideaRepository } from '@/database/repositories/ideaRepository';
 import { useUIStore } from '@/stores/uiStore';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
-import type { PriorityLevel, ProjectStatus, TaskStatus } from '@/types/entities';
-import {
-  Folder,
-  FolderGit2,
-  CheckSquare,
-  Lightbulb,
-} from 'lucide-react';
 
 export const QuickCreateModal: React.FC = () => {
-  const { activeModal, closeModal, quickCreateOptions } = useUIStore();
+  const { activeModal, closeModal, quickCreateOptions, openTab, setActiveTab } = useUIStore();
   const isOpen = activeModal === 'quick-create';
 
-  const [entityType, setEntityType] = useState<'canvas' | 'project' | 'task' | 'idea'>(
-    quickCreateOptions.type || 'canvas'
-  );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [selectedCanvasId, setSelectedCanvasId] = useState<string>(
     quickCreateOptions.canvasId || ''
   );
-  const [priority, setPriority] = useState<PriorityLevel>('medium');
-  const [tagsInput, setTagsInput] = useState('');
-  const [techInput, setTechInput] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -40,15 +24,12 @@ export const QuickCreateModal: React.FC = () => {
   // Reset form when modal opens with new options
   React.useEffect(() => {
     if (isOpen) {
-      setEntityType(quickCreateOptions.type || 'canvas');
-      setSelectedCanvasId(quickCreateOptions.canvasId || (canvases[0]?.id ?? ''));
+      setSelectedCanvasId(quickCreateOptions.canvasId || '');
       setTitle('');
       setDescription('');
-      setTagsInput('');
-      setTechInput('');
       setError('');
     }
-  }, [isOpen, quickCreateOptions, canvases]);
+  }, [isOpen, quickCreateOptions]);
 
   if (!isOpen) return null;
 
@@ -63,58 +44,21 @@ export const QuickCreateModal: React.FC = () => {
     setError('');
 
     try {
-      const tags = tagsInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
-      const technologies = techInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
+      const newCanvas = await canvasRepository.create({
+        title: title.trim(),
+        description: description.trim() || undefined,
+        parentId: selectedCanvasId || null,
+        color: '#d97706',
+        icon: 'Folder',
+      });
 
-      if (entityType === 'canvas') {
-        await canvasRepository.create({
-          title: title.trim(),
-          description: description.trim() || undefined,
-          parentId: selectedCanvasId || null,
-          color: '#6366f1',
-          icon: 'Folder',
-        });
-      } else if (entityType === 'project') {
-        const targetCanvasId = selectedCanvasId || canvases[0]?.id || 'canvas-programming';
-        await projectRepository.create({
-          title: title.trim(),
-          description: description.trim() || undefined,
-          canvasId: targetCanvasId,
-          status: 'active' as ProjectStatus,
-          priority,
-          technologies: technologies.length > 0 ? technologies : ['General'],
-        });
-      } else if (entityType === 'task') {
-        const targetCanvasId = selectedCanvasId || canvases[0]?.id || 'canvas-programming';
-        await taskRepository.create({
-          title: title.trim(),
-          description: description.trim() || undefined,
-          canvasId: targetCanvasId,
-          status: 'todo' as TaskStatus,
-          priority,
-          tags,
-        });
-      } else if (entityType === 'idea') {
-        const targetCanvasId = selectedCanvasId || canvases[0]?.id || 'canvas-programming';
-        await ideaRepository.create({
-          title: title.trim(),
-          description: description.trim() || undefined,
-          canvasId: targetCanvasId,
-          tags,
-          technologies,
-        });
-      }
+      // Auto open new canvas as a tab
+      openTab({ id: newCanvas.id, title: newCanvas.title });
+      setActiveTab(newCanvas.id);
 
       closeModal();
-    } catch (err: unknown) {
-      console.error('Failed to create entity:', err);
-      setError((err as Error).message || 'Failed to persist entity');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create canvas');
     } finally {
       setIsSubmitting(false);
     }
@@ -124,92 +68,40 @@ export const QuickCreateModal: React.FC = () => {
     <Dialog
       isOpen={isOpen}
       onClose={closeModal}
-      title="Create New Entity"
-      description="Quickly capture a canvas, project, task, or idea into IndexedDB."
+      title="Create New Canvas"
+      description="Create a root workspace or nest it under an existing parent canvas."
       maxWidth="md"
     >
-      <form onSubmit={handleSubmit} className="space-y-4 mt-2">
-        {/* Type selector tabs */}
-        <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-space-800/80 border border-space-700/60">
-          <button
-            type="button"
-            onClick={() => setEntityType('canvas')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-all ${
-              entityType === 'canvas'
-                ? 'bg-rhea-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Folder className="h-3.5 w-3.5" />
-            <span>Canvas</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setEntityType('project')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-all ${
-              entityType === 'project'
-                ? 'bg-stellar-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <FolderGit2 className="h-3.5 w-3.5" />
-            <span>Project</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setEntityType('task')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-all ${
-              entityType === 'task'
-                ? 'bg-aurora-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <CheckSquare className="h-3.5 w-3.5" />
-            <span>Task</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setEntityType('idea')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-all ${
-              entityType === 'idea'
-                ? 'bg-nebula-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Lightbulb className="h-3.5 w-3.5" />
-            <span>Idea</span>
-          </button>
-        </div>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="p-2 rounded bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400">
+            {error}
+          </div>
+        )}
 
         {/* Title Input */}
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Title *</label>
+          <label className="block text-xs font-medium text-content-secondary mb-1">Title *</label>
           <Input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={`Enter ${entityType} title...`}
+            placeholder="e.g. Systems Architecture"
             autoFocus
-            error={error}
           />
         </div>
 
-        {/* Canvas Location Selection */}
+        {/* Parent Canvas Selection */}
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
-            {entityType === 'canvas' ? 'Parent Canvas (optional)' : 'Owning Canvas *'}
-          </label>
+          <label className="block text-xs font-medium text-content-secondary mb-1">Parent Hierarchy</label>
           <select
             value={selectedCanvasId}
             onChange={(e) => setSelectedCanvasId(e.target.value)}
-            className="w-full rounded-lg border border-space-700/80 bg-space-850 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-rhea-500"
+            className="flex h-8 w-full rounded-md border border-line-subtle bg-surface px-2.5 py-1 text-xs text-content-primary focus:outline-none focus:ring-1 focus:ring-accent"
           >
-            {entityType === 'canvas' && <option value="">None (Root Universe Level)</option>}
+            <option value="">None (Create as Root Canvas)</option>
             {canvases.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.title}
+                {c.parentId ? '  ↳ ' : ''}{c.title}
               </option>
             ))}
           </select>
@@ -217,72 +109,22 @@ export const QuickCreateModal: React.FC = () => {
 
         {/* Description Input */}
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Description</label>
+          <label className="block text-xs font-medium text-content-secondary mb-1">Description</label>
           <Textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder={`Describe this ${entityType}...`}
+            placeholder="Brief purpose of this canvas..."
             rows={2}
           />
         </div>
 
-        {/* Priority (for Projects & Tasks) */}
-        {(entityType === 'project' || entityType === 'task') && (
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Priority</label>
-            <div className="flex gap-2">
-              {(['low', 'medium', 'high'] as PriorityLevel[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPriority(p)}
-                  className={`flex-1 py-1.5 text-xs font-medium rounded-lg border capitalize transition-colors ${
-                    priority === p
-                      ? 'border-rhea-500 bg-rhea-500/20 text-rhea-300'
-                      : 'border-space-700 bg-space-850 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Technologies (for Projects & Ideas) */}
-        {(entityType === 'project' || entityType === 'idea') && (
-          <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
-              Technologies (comma separated)
-            </label>
-            <Input
-              value={techInput}
-              onChange={(e) => setTechInput(e.target.value)}
-              placeholder="e.g. React, TypeScript, Rust, PyTorch"
-            />
-          </div>
-        )}
-
-        {/* Tags */}
-        <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">
-            Tags (comma separated)
-          </label>
-          <Input
-            value={tagsInput}
-            onChange={(e) => setTagsInput(e.target.value)}
-            placeholder="e.g. frontend, algorithm, performance"
-          />
-        </div>
-
-        {error && <p className="text-xs text-flare-400">{error}</p>}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-space-800">
-          <Button type="button" variant="ghost" size="sm" onClick={closeModal}>
+        {/* Submit Actions */}
+        <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
+          <Button type="button" variant="ghost" size="sm" onClick={closeModal} disabled={isSubmitting}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="sm" isLoading={isSubmitting}>
-            Create {entityType.charAt(0).toUpperCase() + entityType.slice(1)}
+            Create Canvas
           </Button>
         </div>
       </form>

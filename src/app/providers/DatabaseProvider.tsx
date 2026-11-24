@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { seedInitialDatabaseIfEmpty } from '@/database/seed';
 import { Spinner } from '@/components/ui/spinner';
-import { Sparkles } from 'lucide-react';
+import { Folder } from 'lucide-react';
 
 interface DatabaseProviderProps {
   children: React.ReactNode;
@@ -37,13 +37,13 @@ export const DatabaseProvider: React.FC<DatabaseProviderProps> = ({ children }) 
 
   if (error) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-space-950 text-slate-100 p-6">
-        <div className="max-w-md w-full p-6 rounded-2xl bg-space-900 border border-flare-500/30 text-center">
-          <h2 className="text-lg font-semibold text-flare-400 mb-2">Database Initialization Error</h2>
-          <p className="text-xs text-slate-400 mb-4">{error}</p>
+      <div className="h-screen w-screen flex items-center justify-center bg-base text-content-primary p-6">
+        <div className="max-w-md w-full p-6 rounded-xl bg-panel border border-red-500/30 text-center">
+          <h2 className="text-sm font-semibold text-red-600 dark:text-red-400 mb-2">Database Initialization Error</h2>
+          <p className="text-xs text-content-secondary mb-4">{error}</p>
           <button
             onClick={() => window.location.reload()}
-            className="px-4 py-2 rounded-lg bg-rhea-600 hover:bg-rhea-500 text-white text-xs font-medium"
+            className="px-3.5 py-1.5 rounded-md bg-accent hover:bg-accent-hover text-white text-xs font-medium"
           >
             Retry
           </button>
@@ -54,17 +54,15 @@ export const DatabaseProvider: React.FC<DatabaseProviderProps> = ({ children }) 
 
   if (!isReady) {
     return (
-      <div className="h-screen w-screen flex flex-col items-center justify-center bg-space-950 text-slate-100 relative space-grid-pattern">
-        <div className="flex flex-col items-center gap-4 animate-fade-in">
-          {/* Logo Brand Animation */}
-          <div className="relative flex items-center justify-center h-16 w-16 rounded-2xl bg-gradient-to-br from-rhea-500 to-indigo-700 shadow-glow-md text-white">
-            <Sparkles className="h-8 w-8 text-indigo-100 animate-pulse-slow" />
-            <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/30" />
+      <div className="h-screen w-screen flex flex-col items-center justify-center bg-base text-content-primary relative canvas-grid-pattern">
+        <div className="flex flex-col items-center gap-3 animate-fade-in">
+          <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-surface border border-line-subtle text-amber-500">
+            <Folder className="h-5 w-5" />
           </div>
 
-          <div className="text-center space-y-1">
-            <h1 className="text-xl font-bold tracking-tight text-slate-100">Rhea</h1>
-            <p className="text-xs text-slate-400">Loading your personal development universe...</p>
+          <div className="text-center space-y-0.5">
+            <h1 className="text-sm font-semibold tracking-tight text-content-primary">Rhea</h1>
+            <p className="text-xs text-content-muted">Opening workspace...</p>
           </div>
 
           <Spinner size="sm" className="mt-2" />
