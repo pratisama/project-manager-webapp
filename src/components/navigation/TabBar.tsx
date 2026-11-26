@@ -13,7 +13,11 @@ export const TabBar: React.FC = () => {
 
   const handleTabClick = (tabId: string) => {
     setActiveTab(tabId);
-    navigate(`/canvas/${tabId}`);
+    if (tabId.startsWith('board-')) {
+      navigate(`/board/${tabId}`);
+    } else {
+      navigate(`/canvas/${tabId}`);
+    }
   };
 
   const handleClose = (e: React.MouseEvent, tabId: string) => {
@@ -21,7 +25,11 @@ export const TabBar: React.FC = () => {
     const nextTabId = closeTab(tabId);
     if (activeTabId === tabId) {
       if (nextTabId) {
-        navigate(`/canvas/${nextTabId}`);
+        if (nextTabId.startsWith('board-')) {
+          navigate(`/board/${nextTabId}`);
+        } else {
+          navigate(`/canvas/${nextTabId}`);
+        }
       } else {
         navigate('/');
       }
@@ -50,23 +58,28 @@ export const TabBar: React.FC = () => {
 
       {openTabs.length > 0 && <div className="h-4 w-px bg-line-subtle mx-1 shrink-0" />}
 
-      {/* Dynamic Canvas Tabs */}
+      {/* Dynamic Workspace Tabs */}
       {openTabs.map((tab) => {
         const isActive = activeTabId === tab.id && !isDashboard;
+        const isBoard = tab.id.startsWith('board-');
 
         return (
           <div
             key={tab.id}
             onClick={() => handleTabClick(tab.id)}
             className={cn(
-              'group flex items-center gap-1.5 px-2.5 h-7 rounded text-xs transition-colors cursor-pointer shrink-0 max-w-[180px]',
+              'group flex items-center gap-1.5 px-2.5 h-7 rounded text-xs transition-colors cursor-pointer shrink-0 max-w-[190px]',
               isActive
                 ? 'bg-base text-content-primary font-medium border border-line-subtle shadow-subtle'
                 : 'text-content-secondary hover:text-content-primary hover:bg-surface'
             )}
             title={tab.title}
           >
-            <Folder className={cn('h-3.5 w-3.5 shrink-0 text-amber-500/80', isActive && 'text-amber-500')} />
+            {isBoard ? (
+              <LayoutGrid className={cn('h-3.5 w-3.5 shrink-0 text-accent/80', isActive && 'text-accent')} />
+            ) : (
+              <Folder className={cn('h-3.5 w-3.5 shrink-0 text-amber-500/80', isActive && 'text-amber-500')} />
+            )}
             <span className="truncate">{tab.title}</span>
             <button
               onClick={(e) => handleClose(e, tab.id)}

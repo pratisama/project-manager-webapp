@@ -1,3 +1,6 @@
+export * from './canvas';
+export * from './kanban';
+
 export type EntityType = 'canvas' | 'project' | 'task' | 'idea' | 'note' | 'resource';
 
 export type ProjectStatus = 'planning' | 'active' | 'paused' | 'completed' | 'archived';
@@ -17,6 +20,7 @@ export interface Canvas {
   title: string;
   description?: string;
   parentId: string | null;
+  canvasType?: 'freeform' | 'kanban';
   icon?: string;
   color?: string;
   isFavorite?: boolean;
@@ -92,15 +96,4 @@ export interface Resource {
   tags: string[];
   createdAt: number;
   updatedAt: number;
-}
-
-export interface CanvasNode {
-  id: string;
-  canvasId: string;
-  entityType: EntityType;
-  entityId: string;
-  position: { x: number; y: number };
-  width?: number;
-  height?: number;
-  metadata?: Record<string, unknown>;
 }

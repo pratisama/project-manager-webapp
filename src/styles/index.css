@@ -1,3 +1,5 @@
+@import '@xyflow/react/dist/style.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -22,7 +24,7 @@
     --color-accent-hover: #b46b17;
     --color-accent-subtle: rgba(201, 122, 30, 0.12);
 
-    --color-dot-grid: rgba(44, 40, 37, 0.08);
+    --color-dot-grid: rgba(44, 40, 37, 0.12);
   }
 
   .dark {
@@ -44,7 +46,7 @@
     --color-accent-hover: #f5ae48;
     --color-accent-subtle: rgba(229, 158, 56, 0.15);
 
-    --color-dot-grid: rgba(237, 234, 228, 0.07);
+    --color-dot-grid: rgba(237, 234, 228, 0.1);
   }
 
   html,
@@ -91,4 +93,72 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* =========================================================================
+   React Flow Warm Neutral Theme Customizations
+   ========================================================================= */
+.react-flow {
+  background-color: var(--color-bg-base) !important;
+}
+
+.react-flow__pane {
+  cursor: grab;
+}
+
+.react-flow__pane:active {
+  cursor: grabbing;
+}
+
+/* Selection marquee rectangle */
+.react-flow__selection {
+  background: var(--color-accent-subtle) !important;
+  border: 1px dashed var(--color-accent) !important;
+  border-radius: 4px;
+}
+
+/* Selected node indicator */
+.react-flow__node.selected > div {
+  ring-width: 2px !important;
+  ring-color: var(--color-accent) !important;
+}
+
+/* React Flow controls bar */
+.react-flow__controls {
+  background: var(--color-bg-panel) !important;
+  border: 1px solid var(--color-border-subtle) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+  overflow: hidden;
+}
+
+.react-flow__controls-button {
+  background: transparent !important;
+  border-bottom: 1px solid var(--color-border-subtle) !important;
+  fill: var(--color-text-secondary) !important;
+  color: var(--color-text-secondary) !important;
+  width: 28px !important;
+  height: 28px !important;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--color-bg-surface-hover) !important;
+  fill: var(--color-text-primary) !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+/* React Flow minimap */
+.react-flow__minimap {
+  background: var(--color-bg-panel) !important;
+  border: 1px solid var(--color-border-subtle) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
+  overflow: hidden;
+}
+
+.react-flow__minimap-mask {
+  fill: rgba(0, 0, 0, 0.25) !important;
 }

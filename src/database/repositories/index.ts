@@ -1,4 +1,7 @@
 export * from './canvasRepository';
+export * from './canvasNodeRepository';
+export * from './viewportRepository';
+export * from './kanbanRepository';
 export * from './projectRepository';
 export * from './taskRepository';
 export * from './ideaRepository';
