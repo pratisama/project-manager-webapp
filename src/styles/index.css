@@ -5,21 +5,21 @@
 @layer base {
   :root {
     /* Light Theme (Warm Ivory & Soft Beige) */
-    --color-bg-base: #F7F5F0;
-    --color-bg-panel: #EFECE6;
-    --color-bg-surface: #E6E2D8;
-    --color-bg-surface-hover: #DDD8CD;
-    --color-bg-surface-active: #D3CDC1;
+    --color-bg-base: #ede8d0;
+    --color-bg-panel: #eed9c4;
+    --color-bg-surface: #e6e2d8;
+    --color-bg-surface-hover: #ddd8cd;
+    --color-bg-surface-active: #d3cdc1;
 
-    --color-border-subtle: #E2DDD5;
-    --color-border-strong: #CDC6BA;
+    --color-border-subtle: #e2ddd5;
+    --color-border-strong: #cdc6ba;
 
-    --color-text-primary: #2C2825;
-    --color-text-secondary: #6E6760;
-    --color-text-muted: #9E978F;
+    --color-text-primary: #2c2825;
+    --color-text-secondary: #6e6760;
+    --color-text-muted: #9e978f;
 
-    --color-accent: #C97A1E;
-    --color-accent-hover: #B46B17;
+    --color-accent: #c97a1e;
+    --color-accent-hover: #b46b17;
     --color-accent-subtle: rgba(201, 122, 30, 0.12);
 
     --color-dot-grid: rgba(44, 40, 37, 0.08);
@@ -27,21 +27,21 @@
 
   .dark {
     /* Dark Theme (Warm Charcoal & Muted Ivory) */
-    --color-bg-base: #1C1B1A;
+    --color-bg-base: #1c1b1a;
     --color-bg-panel: #232220;
-    --color-bg-surface: #2B2A27;
-    --color-bg-surface-hover: #34322E;
-    --color-bg-surface-active: #3D3B36;
+    --color-bg-surface: #2b2a27;
+    --color-bg-surface-hover: #34322e;
+    --color-bg-surface-active: #3d3b36;
 
-    --color-border-subtle: #2F2D2A;
-    --color-border-strong: #423F3A;
+    --color-border-subtle: #2f2d2a;
+    --color-border-strong: #423f3a;
 
-    --color-text-primary: #EDEAE4;
-    --color-text-secondary: #A5A096;
-    --color-text-muted: #6E6A62;
+    --color-text-primary: #edeae4;
+    --color-text-secondary: #a5a096;
+    --color-text-muted: #6e6a62;
 
-    --color-accent: #E59E38;
-    --color-accent-hover: #F5AE48;
+    --color-accent: #e59e38;
+    --color-accent-hover: #f5ae48;
     --color-accent-subtle: rgba(229, 158, 56, 0.15);
 
     --color-dot-grid: rgba(237, 234, 228, 0.07);
@@ -77,7 +77,11 @@
 /* Faint dot grid texture for infinite canvas background */
 .canvas-grid-pattern {
   background-size: 24px 24px;
-  background-image: radial-gradient(circle, var(--color-dot-grid) 1px, transparent 1px);
+  background-image: radial-gradient(
+    circle,
+    var(--color-dot-grid) 1px,
+    transparent 1px
+  );
 }
 
 /* Hide scrollbars on tab strips */
