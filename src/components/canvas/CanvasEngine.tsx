@@ -50,6 +50,15 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
   const copiedNodesRef = useRef<Node[]>([]);
   const viewportSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Right-click drag marquee selection state
+  const [marqueeBox, setMarqueeBox] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
+  const isRightClickDraggingRef = useRef(false);
+
   const nodeTypes = useMemo(
     () => ({
       subCanvasNode: SubCanvasNode,
@@ -394,18 +403,103 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [nodes, dbNodes, canvasId, history, fitView]);
 
+  // Right-click drag handlers for marquee selection
+  const handleContainerPointerDown = (e: React.PointerEvent) => {
+    if (e.button === 2) {
+      const container = e.currentTarget.getBoundingClientRect();
+      setMarqueeBox({
+        startX: e.clientX - container.left,
+        startY: e.clientY - container.top,
+        currentX: e.clientX - container.left,
+        currentY: e.clientY - container.top,
+      });
+      isRightClickDraggingRef.current = false;
+    }
+  };
+
+  const handleContainerPointerMove = (e: React.PointerEvent) => {
+    if (marqueeBox) {
+      const container = e.currentTarget.getBoundingClientRect();
+      const currentX = e.clientX - container.left;
+      const currentY = e.clientY - container.top;
+      const dist = Math.hypot(currentX - marqueeBox.startX, currentY - marqueeBox.startY);
+      if (dist > 4) {
+        isRightClickDraggingRef.current = true;
+      }
+      setMarqueeBox((prev) =>
+        prev
+          ? {
+              ...prev,
+              currentX,
+              currentY,
+            }
+          : null
+      );
+    }
+  };
+
+  const handleContainerPointerUp = (e: React.PointerEvent) => {
+    if (marqueeBox) {
+      if (isRightClickDraggingRef.current) {
+        const container = e.currentTarget.getBoundingClientRect();
+        const p1 = screenToFlowPosition({
+          x: container.left + marqueeBox.startX,
+          y: container.top + marqueeBox.startY,
+        });
+        const p2 = screenToFlowPosition({
+          x: container.left + marqueeBox.currentX,
+          y: container.top + marqueeBox.currentY,
+        });
+
+        const boxX = Math.min(p1.x, p2.x);
+        const boxY = Math.min(p1.y, p2.y);
+        const boxW = Math.abs(p2.x - p1.x);
+        const boxH = Math.abs(p2.y - p1.y);
+
+        if (boxW > 5 || boxH > 5) {
+          setNodes((nds) =>
+            nds.map((n) => {
+              const nw = n.width || 220;
+              const nh = n.height || 100;
+              const intersects =
+                n.position.x < boxX + boxW &&
+                n.position.x + nw > boxX &&
+                n.position.y < boxY + boxH &&
+                n.position.y + nh > boxY;
+              return { ...n, selected: intersects };
+            })
+          );
+        }
+      }
+      setMarqueeBox(null);
+    }
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    if (isRightClickDraggingRef.current) {
+      e.preventDefault();
+      isRightClickDraggingRef.current = false;
+    }
+  };
+
   return (
-    <div className="relative h-full w-full overflow-hidden select-none bg-base">
+    <div
+      onPointerDown={handleContainerPointerDown}
+      onPointerMove={handleContainerPointerMove}
+      onPointerUp={handleContainerPointerUp}
+      onContextMenu={handleContextMenu}
+      className="relative h-full w-full overflow-hidden select-none bg-base"
+    >
       <ReactFlow
         nodes={nodes}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
         onNodeDragStop={onNodeDragStop}
         onMoveEnd={onMoveEnd}
-        // Pan and selection configurations
-        selectionOnDrag={!isHandMode}
+        // Pan with left-click (0) and middle-click (1)
+        panOnDrag={[0, 1]}
+        selectionOnDrag={false}
         selectionMode={SelectionMode.Partial}
-        panOnDrag={isHandMode ? [0, 1, 2] : [1, 2]}
         panOnScroll={false}
         zoomOnScroll={true}
         minZoom={0.15}
@@ -431,6 +525,19 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
           />
         )}
       </ReactFlow>
+
+      {/* Right-click marquee visual box */}
+      {marqueeBox && isRightClickDraggingRef.current && (
+        <div
+          style={{
+            left: Math.min(marqueeBox.startX, marqueeBox.currentX),
+            top: Math.min(marqueeBox.startY, marqueeBox.currentY),
+            width: Math.abs(marqueeBox.currentX - marqueeBox.startX),
+            height: Math.abs(marqueeBox.currentY - marqueeBox.startY),
+          }}
+          className="absolute pointer-events-none border border-dashed border-accent bg-accent/15 rounded z-50 transition-none"
+        />
+      )}
 
       {/* Floating Canvas Toolbar */}
       <CanvasToolbar
