@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
@@ -6,6 +6,7 @@ import { kanbanRepository } from '@/database/repositories/kanbanRepository';
 import { useUIStore } from '@/stores/uiStore';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { ConfirmDialog, PromptDialog } from '@/components/ui/confirm-dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import type { KanbanCard, KanbanColumn } from '@/types/kanban';
@@ -40,12 +41,35 @@ export const KanbanWorkspaceView: React.FC = () => {
   // Active modal states
   const [editingCard, setEditingCard] = useState<KanbanCard | null>(null);
   const [isAddingCardColId, setIsAddingCardColId] = useState<string | null>(null);
+  const [isAddingColumnOpen, setIsAddingColumnOpen] = useState(false);
+  const [pendingDeleteCardId, setPendingDeleteCardId] = useState<string | null>(null);
+  const [pendingDeleteColumn, setPendingDeleteColumn] = useState<KanbanColumn | null>(null);
   const [newCardTitle, setNewCardTitle] = useState('');
   const [newCardContent, setNewCardContent] = useState('');
 
-  // Dragging state for freeform card movement
+  // Dragging & always-on column snapping state
+  const boardContainerRef = useRef<HTMLDivElement>(null);
+  const columnRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [activeDraggingCardId, setActiveDraggingCardId] = useState<string | null>(null);
-  const dragStartRef = useRef<{ cardId: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const [hoveredColumnId, setHoveredColumnId] = useState<string | null>(null);
+  const [snapPreview, setSnapPreview] = useState<{
+    columnId: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const dragStartRef = useRef<{
+    cardId: string;
+    cardWidth: number;
+    cardHeight: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
   const [localCardPositions, setLocalCardPositions] = useState<Record<string, { x: number; y: number }>>({});
 
   // Sync tab state
@@ -65,6 +89,84 @@ export const KanbanWorkspaceView: React.FC = () => {
     setLocalCardPositions(posMap);
   }, [cards]);
 
+  // Compute hovered column and non-overlapping snap target in board coordinates
+  const computeColumnSnap = useCallback(
+    (cardId: string, boardX: number, boardY: number, cardWidth: number, cardHeight: number) => {
+      const container = boardContainerRef.current;
+      if (!container) return null;
+
+      const containerRect = container.getBoundingClientRect();
+      const cardCenterViewportX = containerRect.left - container.scrollLeft + boardX + cardWidth / 2;
+      const cardTopViewportY = containerRect.top - container.scrollTop + boardY;
+
+      let matchedCol: KanbanColumn | null = null;
+      let matchedRect: DOMRect | null = null;
+
+      for (const col of columns) {
+        const el = columnRefs.current[col.id];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        // Match within column horizontal bounds (+12px half-gap tolerance) and above/inside lane
+        if (
+          cardCenterViewportX >= rect.left - 12 &&
+          cardCenterViewportX <= rect.right + 12 &&
+          cardTopViewportY >= rect.top - 40 &&
+          cardTopViewportY <= rect.bottom + 40
+        ) {
+          matchedCol = col;
+          matchedRect = rect;
+          break;
+        }
+      }
+
+      if (!matchedCol || !matchedRect) return null;
+
+      const colContentLeft = matchedRect.left - containerRect.left + container.scrollLeft;
+      const colContentTop = matchedRect.top - containerRect.top + container.scrollTop;
+      const snapX = Math.round(colContentLeft + Math.max(0, (matchedRect.width - cardWidth) / 2));
+
+      // Header + top padding offset inside column lane
+      const laneTopY = Math.round(colContentTop + 56);
+      const desiredY = Math.max(laneTopY, Math.round(boardY));
+      const verticalGap = 12;
+
+      // Sort sibling cards in target column by Y to find a non-overlapping slot near desiredY
+      const siblings = cards
+        .filter((c) => c.columnId === matchedCol!.id && c.id !== cardId)
+        .map((c) => {
+          const p = localCardPositions[c.id] || c.position || { x: snapX, y: laneTopY };
+          return {
+            y: Number.isFinite(p.y) ? p.y : laneTopY,
+            h: c.height || 95,
+          };
+        })
+        .sort((a, b) => a.y - b.y);
+
+      let snapY = desiredY;
+      for (const sib of siblings) {
+        const overlaps = snapY < sib.y + sib.h + verticalGap && snapY + cardHeight + verticalGap > sib.y;
+        if (overlaps) {
+          // Push below the overlapping sibling if closer to bottom, or keep above if it fits
+          const aboveY = sib.y - cardHeight - verticalGap;
+          if (aboveY >= laneTopY && Math.abs(desiredY - aboveY) < Math.abs(desiredY - (sib.y + sib.h + verticalGap))) {
+            snapY = aboveY;
+          } else {
+            snapY = sib.y + sib.h + verticalGap;
+          }
+        }
+      }
+
+      return {
+        columnId: matchedCol.id,
+        x: snapX,
+        y: Math.round(snapY),
+        width: cardWidth,
+        height: cardHeight,
+      };
+    },
+    [columns, cards, localCardPositions]
+  );
+
   if (!board) {
     return (
       <div className="flex flex-col items-center justify-center h-full p-8 text-center text-content-muted">
@@ -77,64 +179,123 @@ export const KanbanWorkspaceView: React.FC = () => {
     );
   }
 
-  // Pointer drag handling for board-wide freeform card positioning
+  // Pointer drag handling for board-wide card positioning with always-on column snapping
   const handlePointerDownCard = (e: React.PointerEvent, card: KanbanCard) => {
+    if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('.no-card-drag')) return;
     e.stopPropagation();
 
-    const currentPos = localCardPositions[card.id] || card.position;
+    const rawPos = localCardPositions[card.id] || card.position || { x: 30, y: 80 };
+    const origX = Number.isFinite(rawPos.x) ? rawPos.x : 30;
+    const origY = Number.isFinite(rawPos.y) ? rawPos.y : 80;
+    const cardWidth = card.width || 270;
+    const cardHeight = card.height || 95;
+
     dragStartRef.current = {
       cardId: card.id,
+      cardWidth,
+      cardHeight,
       startX: e.clientX,
       startY: e.clientY,
-      origX: currentPos.x,
-      origY: currentPos.y,
+      origX,
+      origY,
+      currentX: origX,
+      currentY: origY,
     };
     setActiveDraggingCardId(card.id);
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if synthetic event
+    }
   };
 
   const handlePointerMoveCard = (e: React.PointerEvent) => {
-    if (!dragStartRef.current || !activeDraggingCardId) return;
-    const deltaX = e.clientX - dragStartRef.current.startX;
-    const deltaY = e.clientY - dragStartRef.current.startY;
+    const drag = dragStartRef.current;
+    if (!drag) return;
 
+    const deltaX = e.clientX - drag.startX;
+    const deltaY = e.clientY - drag.startY;
+    const nextX = Math.max(10, Math.round(drag.origX + deltaX));
+    const nextY = Math.max(10, Math.round(drag.origY + deltaY));
+
+    drag.currentX = nextX;
+    drag.currentY = nextY;
+
+    const cardId = drag.cardId;
     setLocalCardPositions((prev) => ({
       ...prev,
-      [activeDraggingCardId]: {
-        x: Math.max(10, Math.round(dragStartRef.current!.origX + deltaX)),
-        y: Math.max(10, Math.round(dragStartRef.current!.origY + deltaY)),
-      },
+      [cardId]: { x: nextX, y: nextY },
     }));
+
+    const snap = computeColumnSnap(cardId, nextX, nextY, drag.cardWidth, drag.cardHeight);
+    if (snap) {
+      setHoveredColumnId(snap.columnId);
+      setSnapPreview(snap);
+    } else {
+      setHoveredColumnId(null);
+      setSnapPreview(null);
+    }
   };
 
   const handlePointerUpCard = async (e: React.PointerEvent) => {
-    if (!dragStartRef.current || !activeDraggingCardId) return;
-    const cardId = activeDraggingCardId;
-    const finalPos = localCardPositions[cardId];
+    const drag = dragStartRef.current;
+    if (!drag) return;
 
+    const { cardId, cardWidth, cardHeight, currentX, currentY } = drag;
     dragStartRef.current = null;
     setActiveDraggingCardId(null);
+    setHoveredColumnId(null);
+    setSnapPreview(null);
+
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
       // ignore
     }
 
-    if (finalPos) {
-      await kanbanRepository.updateCard(cardId, {
-        position: finalPos,
-        zIndex: (cards.find((c) => c.id === cardId)?.zIndex || 1) + 1,
-      });
+    const snap = computeColumnSnap(cardId, currentX, currentY, cardWidth, cardHeight);
+    const finalPos = snap ? { x: snap.x, y: snap.y } : { x: currentX, y: currentY };
+    const existingCard = cards.find((c) => c.id === cardId);
+    const nextColumnId = snap ? snap.columnId : existingCard?.columnId;
+
+    setLocalCardPositions((prev) => ({
+      ...prev,
+      [cardId]: finalPos,
+    }));
+
+    await kanbanRepository.updateCard(cardId, {
+      position: finalPos,
+      ...(nextColumnId ? { columnId: nextColumnId } : {}),
+      zIndex: (existingCard?.zIndex || 1) + 1,
+    });
+  };
+
+  const handlePointerCancelCard = (e: React.PointerEvent) => {
+    const drag = dragStartRef.current;
+    if (!drag) return;
+
+    const { cardId, origX, origY } = drag;
+    dragStartRef.current = null;
+    setActiveDraggingCardId(null);
+    setHoveredColumnId(null);
+    setSnapPreview(null);
+
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
     }
+
+    setLocalCardPositions((prev) => ({
+      ...prev,
+      [cardId]: { x: origX, y: origY },
+    }));
   };
 
   // Add column
-  const handleAddColumn = async () => {
-    const title = prompt('Enter new column title:', 'Next Phase');
-    if (title && title.trim()) {
-      await kanbanRepository.createColumn(board.id, title.trim(), 'amber');
-    }
+  const handleAddColumn = async (title: string) => {
+    await kanbanRepository.createColumn(board.id, title, 'amber');
   };
 
   // Create card
@@ -175,16 +336,12 @@ export const KanbanWorkspaceView: React.FC = () => {
   };
 
   const handleDeleteCard = async (cardId: string) => {
-    if (confirm('Delete this card?')) {
-      await kanbanRepository.deleteCard(cardId);
-      setEditingCard(null);
-    }
+    await kanbanRepository.deleteCard(cardId);
+    setEditingCard(null);
   };
 
   const handleDeleteColumn = async (col: KanbanColumn) => {
-    if (confirm(`Delete column "${col.title}" and its cards?`)) {
-      await kanbanRepository.deleteColumn(col.id);
-    }
+    await kanbanRepository.deleteColumn(col.id);
   };
 
   return (
@@ -219,7 +376,7 @@ export const KanbanWorkspaceView: React.FC = () => {
             variant="default"
             size="sm"
             leftIcon={<Plus className="h-3.5 w-3.5" />}
-            onClick={handleAddColumn}
+            onClick={() => setIsAddingColumnOpen(true)}
           >
             <span>Add Column</span>
           </Button>
@@ -227,16 +384,25 @@ export const KanbanWorkspaceView: React.FC = () => {
       </div>
 
       {/* Main Board Spatial Canvas Area */}
-      <div className="relative flex-1 overflow-auto canvas-grid-pattern p-6">
+      <div ref={boardContainerRef} className="relative flex-1 overflow-auto canvas-grid-pattern p-6">
         {/* Fixed Column Visual Lanes */}
         <div className="flex gap-6 min-w-max pb-16">
           {columns.map((col) => {
             const colCards = cards.filter((c) => c.columnId === col.id);
+            const isHovered = hoveredColumnId === col.id;
 
             return (
               <div
                 key={col.id}
-                className="w-[290px] rounded-xl border border-line-subtle bg-panel/70 p-3.5 flex flex-col min-h-[550px] shadow-subtle shrink-0"
+                ref={(el) => {
+                  columnRefs.current[col.id] = el;
+                }}
+                className={cn(
+                  'w-[290px] rounded-xl border p-3.5 flex flex-col min-h-[550px] shadow-subtle shrink-0 transition-colors duration-150',
+                  isHovered
+                    ? 'border-accent/70 bg-accent/5 ring-1 ring-accent/25'
+                    : 'border-line-subtle bg-panel/70'
+                )}
               >
                 {/* Column Header */}
                 <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-line-subtle">
@@ -259,7 +425,7 @@ export const KanbanWorkspaceView: React.FC = () => {
                       <Plus className="h-3.5 w-3.5" />
                     </button>
                     <button
-                      onClick={() => handleDeleteColumn(col)}
+                      onClick={() => setPendingDeleteColumn(col)}
                       title="Delete Column"
                       className="p-1 rounded text-content-muted hover:text-red-500 hover:bg-surface"
                     >
@@ -269,7 +435,12 @@ export const KanbanWorkspaceView: React.FC = () => {
                 </div>
 
                 {/* Column Lane Placeholder Area */}
-                <div className="flex-1 rounded-lg border border-dashed border-line-subtle/50 flex flex-col items-center justify-between p-2">
+                <div
+                  className={cn(
+                    'flex-1 rounded-lg border border-dashed flex flex-col items-center justify-between p-2 transition-colors duration-150',
+                    isHovered ? 'border-accent/60 bg-accent/5' : 'border-line-subtle/50'
+                  )}
+                >
                   <span className="text-[10px] text-content-muted pt-2 font-mono">
                     Lane &bull; {col.title}
                   </span>
@@ -287,6 +458,18 @@ export const KanbanWorkspaceView: React.FC = () => {
           })}
         </div>
 
+        {/* Snap Destination Preview Ghost */}
+        {snapPreview && (
+          <div
+            style={{
+              transform: `translate(${snapPreview.x}px, ${snapPreview.y}px)`,
+              width: `${snapPreview.width}px`,
+              height: `${snapPreview.height}px`,
+            }}
+            className="pointer-events-none absolute top-0 left-0 rounded-xl border-2 border-dashed border-accent/60 bg-accent/10 z-20 transition-transform duration-100 ease-out"
+          />
+        )}
+
         {/* Freely Placed Spatial Cards (Board-Relative Coordinates) */}
         {cards.map((card) => {
           const pos = localCardPositions[card.id] || card.position;
@@ -303,6 +486,7 @@ export const KanbanWorkspaceView: React.FC = () => {
               onPointerDown={(e) => handlePointerDownCard(e, card)}
               onPointerMove={handlePointerMoveCard}
               onPointerUp={handlePointerUpCard}
+              onPointerCancel={handlePointerCancelCard}
               className={cn(
                 'absolute top-0 left-0 rounded-xl border border-line-subtle bg-panel p-3 shadow-subtle cursor-grab transition-shadow select-none group',
                 isDragging && 'cursor-grabbing shadow-dropdown ring-2 ring-accent border-accent'
@@ -449,7 +633,7 @@ export const KanbanWorkspaceView: React.FC = () => {
                 variant="danger"
                 size="sm"
                 leftIcon={<Trash2 className="h-3 w-3" />}
-                onClick={() => handleDeleteCard(editingCard.id)}
+                onClick={() => setPendingDeleteCardId(editingCard.id)}
               >
                 Delete
               </Button>
@@ -466,6 +650,39 @@ export const KanbanWorkspaceView: React.FC = () => {
           </div>
         </Dialog>
       )}
+
+      {/* Add Column Dialog */}
+      <PromptDialog
+        isOpen={isAddingColumnOpen}
+        onClose={() => setIsAddingColumnOpen(false)}
+        onSubmit={handleAddColumn}
+        title="Add Column"
+        description="Create a new lane on this Kanban board."
+        label="Column Title"
+        placeholder="e.g. Review"
+        defaultValue="Next Phase"
+        submitLabel="Add Column"
+      />
+
+      {/* Confirm Delete Card */}
+      <ConfirmDialog
+        isOpen={!!pendingDeleteCardId}
+        onClose={() => setPendingDeleteCardId(null)}
+        onConfirm={() => (pendingDeleteCardId ? handleDeleteCard(pendingDeleteCardId) : undefined)}
+        title="Delete Card"
+        description="This card will be permanently removed from the board."
+        confirmLabel="Delete Card"
+      />
+
+      {/* Confirm Delete Column */}
+      <ConfirmDialog
+        isOpen={!!pendingDeleteColumn}
+        onClose={() => setPendingDeleteColumn(null)}
+        onConfirm={() => (pendingDeleteColumn ? handleDeleteColumn(pendingDeleteColumn) : undefined)}
+        title={`Delete "${pendingDeleteColumn?.title || 'Column'}"?`}
+        description="This will remove the column and all cards assigned to it."
+        confirmLabel="Delete Column"
+      />
     </div>
   );
 };

@@ -11,6 +11,7 @@ import {
   ZoomIn,
   ZoomOut,
   Map,
+  Grid2x2,
 } from 'lucide-react';
 import { cn } from '@/utils/cn';
 
@@ -27,6 +28,8 @@ interface CanvasToolbarProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFitView: () => void;
+  onFitIntoGrid: () => void;
+  canFitIntoGrid?: boolean;
   zoomLevel: number;
   showMinimap: boolean;
   onToggleMinimap: () => void;
@@ -45,6 +48,8 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
   onZoomIn,
   onZoomOut,
   onFitView,
+  onFitIntoGrid,
+  canFitIntoGrid = true,
   zoomLevel,
   showMinimap,
   onToggleMinimap,
@@ -55,8 +60,9 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
       <button
         onClick={onToggleHandMode}
         title={isHandMode ? 'Switch to Select Mode (V)' : 'Switch to Hand Pan Mode (H)'}
+        aria-label={isHandMode ? 'Switch to Select Mode' : 'Switch to Hand Pan Mode'}
         className={cn(
-          'p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors',
+          'p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors',
           isHandMode ? 'bg-surface text-accent' : ''
         )}
       >
@@ -96,12 +102,13 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
       <div className="h-4 w-px bg-line-subtle mx-0.5" />
 
       {/* Undo / Redo */}
-      <button
-        onClick={onUndo}
-        disabled={!canUndo}
-        title="Undo (Ctrl+Z)"
-        className="p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
-      >
+        <button
+          onClick={onUndo}
+          disabled={!canUndo}
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          className="p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors"
+        >
         <Undo2 className="h-4 w-4" />
       </button>
 
@@ -109,7 +116,8 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
         onClick={onRedo}
         disabled={!canRedo}
         title="Redo (Ctrl+Y)"
-        className="p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+        aria-label="Redo"
+        className="p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent transition-colors"
       >
         <Redo2 className="h-4 w-4" />
       </button>
@@ -143,6 +151,16 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
         className="p-1.5 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors"
       >
         <Maximize2 className="h-4 w-4" />
+      </button>
+
+      <button
+        onClick={onFitIntoGrid}
+        disabled={!canFitIntoGrid}
+        title="Fit into Grid"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-content-secondary hover:text-content-primary hover:bg-surface-hover disabled:opacity-40 disabled:hover:bg-transparent transition-colors"
+      >
+        <Grid2x2 className="h-3.5 w-3.5" />
+        <span className="hidden md:inline">Fit into Grid</span>
       </button>
 
       <div className="h-4 w-px bg-line-subtle mx-0.5" />

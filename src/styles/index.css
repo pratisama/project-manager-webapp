@@ -57,6 +57,12 @@
     background-color: var(--color-bg-base);
     color: var(--color-text-primary);
     overflow-x: hidden;
+    caret-color: var(--color-accent);
+  }
+
+  ::selection {
+    background-color: var(--color-accent-subtle);
+    color: var(--color-text-primary);
   }
 
   /* Custom subtle scrollbars */

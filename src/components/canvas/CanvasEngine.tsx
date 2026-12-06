@@ -14,11 +14,20 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
 import { canvasNodeRepository } from '@/database/repositories/canvasNodeRepository';
+import { canvasRepository, type CanvasSubtreeSnapshot } from '@/database/repositories/canvasRepository';
 import { viewportRepository } from '@/database/repositories/viewportRepository';
 import { kanbanRepository } from '@/database/repositories/kanbanRepository';
 import { useUIStore } from '@/stores/uiStore';
 import { useCanvasHistory } from './useCanvasHistory';
 import { CanvasToolbar } from './CanvasToolbar';
+import { AlignmentGuides } from './AlignmentGuides';
+import { PromptDialog } from '@/components/ui/confirm-dialog';
+import {
+  findUnoccupiedPosition,
+  computeFitIntoGridPositions,
+  computeAlignmentGuides,
+  type AlignmentGuide,
+} from '@/utils/canvasLayout';
 import { SubCanvasNode } from './nodes/SubCanvasNode';
 import { TextNoteNode } from './nodes/TextNoteNode';
 import { ContentCardNode } from './nodes/ContentCardNode';
@@ -31,8 +40,8 @@ interface CanvasEngineProps {
 }
 
 const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
-  const { screenToFlowPosition, fitView, setViewport, zoomIn, zoomOut } = useReactFlow();
-  const { openTab, setActiveTab } = useUIStore();
+  const { screenToFlowPosition, fitView, setViewport, setCenter, getZoom, zoomIn, zoomOut } = useReactFlow();
+  const { openTab, setActiveTab, closeTab } = useUIStore();
   const history = useCanvasHistory();
 
   // Queries
@@ -44,9 +53,14 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
 
   // Local state for 60fps smooth React Flow manipulation
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const nodesRef = useRef<Node[]>([]);
+  nodesRef.current = nodes;
+  const isDraggingNodeRef = useRef(false);
+  const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuide[]>([]);
   const [isHandMode, setIsHandMode] = useState(false);
   const [showMinimap, setShowMinimap] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
+  const [promptMode, setPromptMode] = useState<'subcanvas' | 'kanban' | null>(null);
   const copiedNodesRef = useRef<Node[]>([]);
   const viewportSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -78,6 +92,12 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     }
   }, [canvas?.id, canvas?.title, openTab, setActiveTab]);
 
+  // Clear per-canvas undo/redo history when switching canvases
+  useEffect(() => {
+    history.clear();
+    setAlignmentGuides([]);
+  }, [canvasId, history.clear]);
+
   // Restore persistent camera viewport from database
   useEffect(() => {
     let isCancelled = false;
@@ -97,8 +117,9 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     };
   }, [canvasId, setViewport, fitView]);
 
-  // Map Dexie CanvasNodes to React Flow nodes
+  // Map Dexie CanvasNodes to React Flow nodes (skip overwriting mid-drag)
   useEffect(() => {
+    if (isDraggingNodeRef.current) return;
     const rfNodes: Node[] = dbNodes.map((dn) => ({
       id: dn.id,
       type: dn.nodeType,
@@ -110,21 +131,61 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
       width: dn.width,
       height: dn.height,
       zIndex: dn.zIndex || 1,
-      draggable: !dn.isLocked,
+      draggable: !dn.isLocked && !isHandMode,
     }));
     setNodes(rfNodes);
-  }, [dbNodes]);
+  }, [dbNodes, isHandMode]);
+
+  const onNodeDragStart: OnNodeDrag = useCallback(() => {
+    isDraggingNodeRef.current = true;
+  }, []);
+
+  // Dynamic alignment guides & snapping while dragging a single node
+  const onNodeDrag: OnNodeDrag = useCallback(
+    (_event, draggedNode, draggedNodes) => {
+      if (draggedNodes.length > 1) {
+        setAlignmentGuides([]);
+        return;
+      }
+
+      const currentZoom = getZoom();
+      const { snappedX, snappedY, guides } = computeAlignmentGuides(
+        draggedNode,
+        nodesRef.current,
+        currentZoom
+      );
+
+      setAlignmentGuides(guides);
+
+      if (snappedX !== draggedNode.position.x || snappedY !== draggedNode.position.y) {
+        setNodes((nds) =>
+          nds.map((n) =>
+            n.id === draggedNode.id
+              ? { ...n, position: { x: snappedX, y: snappedY } }
+              : n
+          )
+        );
+      }
+    },
+    [getZoom, setNodes]
+  );
 
   // On node drag stop: batch persist new positions to Dexie and push to undo stack
   const onNodeDragStop: OnNodeDrag = useCallback(
     async (_event, node, allSelectedNodes) => {
+      isDraggingNodeRef.current = false;
+      setAlignmentGuides([]);
+
       const nodesToUpdate = allSelectedNodes.length > 0 ? allSelectedNodes : [node];
-      const updates = nodesToUpdate.map((n) => ({
-        id: n.id,
-        position: n.position,
-        width: n.width,
-        height: n.height,
-      }));
+      const updates = nodesToUpdate.map((n) => {
+        const latest = nodesRef.current.find((rn) => rn.id === n.id) || n;
+        return {
+          id: latest.id,
+          position: latest.position,
+          width: latest.width,
+          height: latest.height,
+        };
+      });
 
       // Find original positions before drag
       const originalPositions = updates.map((u) => {
@@ -165,20 +226,37 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     [canvasId]
   );
 
-  // Helper to spawn a new node near screen center
+  // Helper to spawn a new node in an unoccupied area and smoothly pan viewport to it
   const spawnNode = useCallback(
-    async (nodeType: CanvasNodeType, initialData: Record<string, unknown>, width = 260, height = 120) => {
-      const center = screenToFlowPosition({
-        x: window.innerWidth / 2 + (Math.random() * 40 - 20),
-        y: window.innerHeight / 2 + (Math.random() * 40 - 20),
+    async (
+      nodeType: CanvasNodeType,
+      initialData: Record<string, unknown>,
+      width = 260,
+      height = 120,
+      options?: {
+        skipHistory?: boolean;
+        entityType?: CanvasNode['entityType'];
+        entityId?: string | null;
+      }
+    ) => {
+      const viewportCenter = screenToFlowPosition({
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2,
       });
+
+      const position = findUnoccupiedPosition(
+        nodesRef.current,
+        viewportCenter,
+        width,
+        height
+      );
 
       const newNode: Omit<CanvasNode, 'id' | 'createdAt' | 'updatedAt'> = {
         canvasId,
         nodeType,
-        entityType: 'none',
-        entityId: null,
-        position: { x: Math.round(center.x), y: Math.round(center.y) },
+        entityType: options?.entityType ?? 'none',
+        entityId: options?.entityId ?? null,
+        position,
         width,
         height,
         zIndex: 1,
@@ -188,75 +266,133 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
 
       const created = await canvasNodeRepository.create(newNode);
 
-      history.pushCommand({
-        description: `Create ${nodeType}`,
-        undo: async () => {
-          await canvasNodeRepository.delete(created.id);
-        },
-        redo: async () => {
-          await canvasNodeRepository.create(created);
-        },
+      // Smoothly pan viewport to the newly placed element
+      setCenter(position.x + width / 2, position.y + height / 2, {
+        zoom: getZoom(),
+        duration: 380,
       });
+
+      if (!options?.skipHistory) {
+        history.pushCommand({
+          description: `Create ${nodeType}`,
+          undo: async () => {
+            await canvasNodeRepository.delete(created.id);
+          },
+          redo: async () => {
+            await db.canvasNodes.put(created);
+          },
+        });
+      }
+
+      return created;
     },
-    [canvasId, screenToFlowPosition, history]
+    [canvasId, screenToFlowPosition, setCenter, getZoom, history]
   );
 
   const handleAddNote = () => {
     spawnNode('textNoteNode', { title: 'Quick Note', content: '' }, 260, 140);
   };
 
-  const handleAddSubCanvas = async () => {
-    const title = prompt('Enter sub-canvas title:', 'New Sub-Workspace');
-    if (!title || !title.trim()) return;
-
-    // Create the child canvas entity in Dexie
-    const newCanvasId = `canvas-${crypto.randomUUID()}`;
-    await db.canvases.add({
-      id: newCanvasId,
-      title: title.trim(),
+  const handleCreateSubCanvas = async (title: string) => {
+    const newCanvas = await canvasRepository.create({
+      title,
       parentId: canvasId,
       canvasType: 'freeform',
       color: '#d97706',
       icon: 'Folder',
       isFavorite: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
     });
 
-    // Create the visual SubCanvasNode referencing it
-    spawnNode(
+    const createdNode = await spawnNode(
       'subCanvasNode',
       {
-        title: title.trim(),
-        targetCanvasId: newCanvasId,
+        title,
+        targetCanvasId: newCanvas.id,
         childCount: 0,
       },
       260,
-      100
+      100,
+      { skipHistory: true, entityType: 'canvas', entityId: newCanvas.id }
     );
+
+    history.pushCommand({
+      description: `Create sub-canvas "${title}"`,
+      undo: async () => {
+        closeTab(newCanvas.id);
+        await canvasRepository.deleteSubtree(newCanvas.id);
+        await canvasNodeRepository.delete(createdNode.id);
+      },
+      redo: async () => {
+        await db.canvases.put(newCanvas);
+        await db.canvasNodes.put(createdNode);
+      },
+    });
   };
 
-  const handleAddKanban = async () => {
-    const title = prompt('Enter Kanban board title:', 'Project Board');
-    if (!title || !title.trim()) return;
-
-    // Create domain KanbanBoard entity with default columns
+  const handleCreateKanban = async (title: string) => {
     const board = await kanbanRepository.createBoard({
       canvasId,
-      title: title.trim(),
+      title,
     });
+    const columns = await kanbanRepository.getColumns(board.id);
 
-    // Create visual KanbanBoardNode referencing it
-    spawnNode(
+    const createdNode = await spawnNode(
       'kanbanBoardNode',
       {
-        title: title.trim(),
+        title,
         boardId: board.id,
       },
       780,
-      360
+      360,
+      { skipHistory: true, entityType: 'kanbanBoard', entityId: board.id }
     );
+
+    history.pushCommand({
+      description: `Create Kanban "${title}"`,
+      undo: async () => {
+        closeTab(board.id);
+        await kanbanRepository.deleteBoard(board.id);
+        await canvasNodeRepository.delete(createdNode.id);
+      },
+      redo: async () => {
+        await db.transaction('rw', [db.kanbanBoards, db.kanbanColumns, db.canvasNodes], async () => {
+          await db.kanbanBoards.put(board);
+          if (columns.length > 0) await db.kanbanColumns.bulkPut(columns);
+          await db.canvasNodes.put(createdNode);
+        });
+      },
+    });
   };
+
+  // Fit into Grid: organize existing nodes into a coherent grid preserving spatial groupings
+  const handleFitIntoGrid = useCallback(async () => {
+    if (nodesRef.current.length === 0) return;
+
+    const originalState = dbNodes.map((dn) => ({
+      id: dn.id,
+      position: { ...dn.position },
+      width: dn.width,
+      height: dn.height,
+    }));
+
+    const arranged = computeFitIntoGridPositions(nodesRef.current);
+    if (arranged.length === 0) return;
+
+    history.pushCommand({
+      description: 'Fit into Grid',
+      undo: async () => {
+        await canvasNodeRepository.batchUpdatePositions(originalState);
+      },
+      redo: async () => {
+        await canvasNodeRepository.batchUpdatePositions(arranged);
+      },
+    });
+
+    await canvasNodeRepository.batchUpdatePositions(arranged);
+    setTimeout(() => {
+      fitView({ padding: 0.2, duration: 350 });
+    }, 50);
+  }, [dbNodes, history, fitView]);
 
   // Keyboard shortcuts listener
   useEffect(() => {
@@ -376,7 +512,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         return;
       }
 
-      // Delete: Delete or Backspace
+      // Delete: Delete or Backspace (atomically deletes linked subcanvas hierarchies & supports full undo)
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const selected = nodes.filter((n) => n.selected);
         if (selected.length > 0) {
@@ -384,17 +520,46 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
           const toDelete = selected.map((n) => n.id);
           const cachedNodes = dbNodes.filter((dn) => toDelete.includes(dn.id));
 
+          // Capture snapshots of any linked subcanvases before deleting
+          const subCanvasSnapshots: CanvasSubtreeSnapshot[] = [];
+          for (const dn of cachedNodes) {
+            if (
+              dn.nodeType === 'subCanvasNode' &&
+              typeof dn.visualData?.targetCanvasId === 'string'
+            ) {
+              const snap = await canvasRepository.deleteSubtree(dn.visualData.targetCanvasId);
+              if (snap) {
+                subCanvasSnapshots.push(snap);
+                snap.canvases.forEach((c) => closeTab(c.id));
+                snap.kanbanBoards.forEach((b) => closeTab(b.id));
+              }
+            }
+          }
+
+          await canvasNodeRepository.deleteMany(toDelete);
+
           history.pushCommand({
             description: `Delete ${selected.length} node(s)`,
             undo: async () => {
-              for (const n of cachedNodes) await canvasNodeRepository.create(n);
+              for (const snap of subCanvasSnapshots) {
+                await canvasRepository.restoreSubtree(snap);
+              }
+              if (cachedNodes.length > 0) {
+                await db.canvasNodes.bulkPut(cachedNodes);
+              }
             },
             redo: async () => {
+              for (const snap of subCanvasSnapshots) {
+                const rootCanvas = snap.canvases[0];
+                if (rootCanvas) {
+                  snap.canvases.forEach((c) => closeTab(c.id));
+                  snap.kanbanBoards.forEach((b) => closeTab(b.id));
+                  await canvasRepository.deleteSubtree(rootCanvas.id);
+                }
+              }
               await canvasNodeRepository.deleteMany(toDelete);
             },
           });
-
-          await canvasNodeRepository.deleteMany(toDelete);
         }
       }
     };
@@ -494,10 +659,13 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         nodes={nodes}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
         onMoveEnd={onMoveEnd}
         // Pan with left-click (0) and middle-click (1)
         panOnDrag={[0, 1]}
+        nodesDraggable={!isHandMode}
         selectionOnDrag={false}
         selectionMode={SelectionMode.Partial}
         panOnScroll={false}
@@ -514,6 +682,9 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
           size={1.5}
           color="var(--color-dot-grid)"
         />
+
+        {/* Dynamic Smart Alignment Guides */}
+        <AlignmentGuides guides={alignmentGuides} />
 
         {/* Optional Minimap */}
         {showMinimap && (
@@ -544,8 +715,8 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         isHandMode={isHandMode}
         onToggleHandMode={() => setIsHandMode(!isHandMode)}
         onAddNote={handleAddNote}
-        onAddSubCanvas={handleAddSubCanvas}
-        onAddKanban={handleAddKanban}
+        onAddSubCanvas={() => setPromptMode('subcanvas')}
+        onAddKanban={() => setPromptMode('kanban')}
         canUndo={history.canUndo}
         canRedo={history.canRedo}
         onUndo={history.undo}
@@ -553,9 +724,36 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         onZoomIn={() => zoomIn({ duration: 200 })}
         onZoomOut={() => zoomOut({ duration: 200 })}
         onFitView={() => fitView({ padding: 0.2, duration: 250 })}
+        onFitIntoGrid={handleFitIntoGrid}
+        canFitIntoGrid={nodes.length > 1}
         zoomLevel={zoomLevel}
         showMinimap={showMinimap}
         onToggleMinimap={() => setShowMinimap(!showMinimap)}
+      />
+
+      {/* Minimalist Creation Prompt Dialog */}
+      <PromptDialog
+        isOpen={promptMode === 'subcanvas'}
+        onClose={() => setPromptMode(null)}
+        onSubmit={handleCreateSubCanvas}
+        title="New Sub-Canvas"
+        description="Creates a nested workspace linked from this canvas."
+        label="Sub-Canvas Title"
+        placeholder="e.g. Architecture Notes"
+        defaultValue="New Sub-Workspace"
+        submitLabel="Create Sub-Canvas"
+      />
+
+      <PromptDialog
+        isOpen={promptMode === 'kanban'}
+        onClose={() => setPromptMode(null)}
+        onSubmit={handleCreateKanban}
+        title="New Kanban Board"
+        description="Creates a spatial Kanban board embedded on this canvas."
+        label="Board Title"
+        placeholder="e.g. Sprint Backlog"
+        defaultValue="Project Board"
+        submitLabel="Create Board"
       />
     </div>
   );
