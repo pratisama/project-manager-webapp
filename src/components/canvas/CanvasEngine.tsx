@@ -26,6 +26,7 @@ import {
   findUnoccupiedPosition,
   computeFitIntoGridPositions,
   computeAlignmentGuides,
+  getNodeDimensions,
   type AlignmentGuide,
 } from '@/utils/canvasLayout';
 import { SubCanvasNode } from './nodes/SubCanvasNode';
@@ -33,7 +34,12 @@ import { TextNoteNode } from './nodes/TextNoteNode';
 import { ContentCardNode } from './nodes/ContentCardNode';
 import { GroupFrameNode } from './nodes/GroupFrameNode';
 import { KanbanBoardNode } from './nodes/KanbanBoardNode';
+import { ProjectNode } from './nodes/ProjectNode';
+import { TaskNode } from './nodes/TaskNode';
+import { IdeaNode } from './nodes/IdeaNode';
+import { ResourceNode } from './nodes/ResourceNode';
 import type { CanvasNode, CanvasNodeType } from '@/types/canvas';
+import type { Project, Task, Idea, Resource } from '@/types/entities';
 
 interface CanvasEngineProps {
   canvasId: string;
@@ -60,7 +66,10 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
   const [isHandMode, setIsHandMode] = useState(false);
   const [showMinimap, setShowMinimap] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1);
-  const [promptMode, setPromptMode] = useState<'subcanvas' | 'kanban' | null>(null);
+  const [isViewportReady, setIsViewportReady] = useState(false);
+  const [promptMode, setPromptMode] = useState<
+    'subcanvas' | 'kanban' | 'project' | 'task' | 'idea' | 'resource' | null
+  >(null);
   const copiedNodesRef = useRef<Node[]>([]);
   const viewportSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -80,6 +89,10 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
       cardNode: ContentCardNode,
       groupFrameNode: GroupFrameNode,
       kanbanBoardNode: KanbanBoardNode,
+      projectNode: ProjectNode,
+      taskNode: TaskNode,
+      ideaNode: IdeaNode,
+      resourceNode: ResourceNode,
     }),
     []
   );
@@ -101,6 +114,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
   // Restore persistent camera viewport from database
   useEffect(() => {
     let isCancelled = false;
+    setIsViewportReady(false);
     async function loadViewport() {
       const saved = await viewportRepository.getViewport(canvasId);
       if (isCancelled) return;
@@ -108,8 +122,11 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         setViewport({ x: saved.x, y: saved.y, zoom: saved.zoom }, { duration: 0 });
         setZoomLevel(saved.zoom);
       } else {
-        fitView({ padding: 0.25 });
+        fitView({ padding: 0.25, duration: 0 });
       }
+      requestAnimationFrame(() => {
+        if (!isCancelled) setIsViewportReady(true);
+      });
     }
     loadViewport();
     return () => {
@@ -126,6 +143,8 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
       position: dn.position,
       data: {
         ...dn.visualData,
+        entityType: dn.entityType,
+        entityId: dn.entityId,
         isLocked: dn.isLocked,
       },
       width: dn.width,
@@ -294,36 +313,69 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
   };
 
   const handleCreateSubCanvas = async (title: string) => {
-    const newCanvas = await canvasRepository.create({
+    const now = Date.now();
+    const newCanvasId = `canvas-${crypto.randomUUID()}`;
+    const newCanvas = {
+      id: newCanvasId,
       title,
       parentId: canvasId,
-      canvasType: 'freeform',
+      canvasType: 'freeform' as const,
       color: '#d97706',
       icon: 'Folder',
       isFavorite: false,
-    });
+      createdAt: now,
+      updatedAt: now,
+    };
 
-    const createdNode = await spawnNode(
-      'subCanvasNode',
-      {
+    const viewportCenter = screenToFlowPosition({
+      x: window.innerWidth / 2,
+      y: window.innerHeight / 2,
+    });
+    const position = findUnoccupiedPosition(nodesRef.current, viewportCenter, 260, 100);
+    const createdNode: CanvasNode = {
+      id: `node-${crypto.randomUUID()}`,
+      canvasId,
+      nodeType: 'subCanvasNode',
+      entityType: 'canvas',
+      entityId: newCanvasId,
+      position,
+      width: 260,
+      height: 100,
+      zIndex: 1,
+      isLocked: false,
+      visualData: {
         title,
-        targetCanvasId: newCanvas.id,
+        targetCanvasId: newCanvasId,
         childCount: 0,
       },
-      260,
-      100,
-      { skipHistory: true, entityType: 'canvas', entityId: newCanvas.id }
-    );
+      createdAt: now,
+      updatedAt: now,
+    };
 
+    await db.transaction('rw', [db.canvases, db.canvasNodes], async () => {
+      await db.canvases.add(newCanvas);
+      await db.canvasNodes.add(createdNode);
+    });
+
+    setCenter(position.x + 130, position.y + 50, {
+      zoom: getZoom(),
+      duration: 380,
+    });
+
+    let deletedSnapshot: CanvasSubtreeSnapshot | null = null;
     history.pushCommand({
       description: `Create sub-canvas "${title}"`,
       undo: async () => {
         closeTab(newCanvas.id);
-        await canvasRepository.deleteSubtree(newCanvas.id);
+        deletedSnapshot = await canvasRepository.deleteSubtree(newCanvas.id);
         await canvasNodeRepository.delete(createdNode.id);
       },
       redo: async () => {
-        await db.canvases.put(newCanvas);
+        if (deletedSnapshot) {
+          await canvasRepository.restoreSubtree(deletedSnapshot);
+        } else {
+          await db.canvases.put(newCanvas);
+        }
         await db.canvasNodes.put(createdNode);
       },
     });
@@ -364,6 +416,168 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     });
   };
 
+  const handleCreateEntity = async (
+    kind: 'project' | 'task' | 'idea' | 'resource',
+    title: string
+  ) => {
+    const now = Date.now();
+    const viewportCenter = screenToFlowPosition({
+      x: window.innerWidth / 2,
+      y: window.innerHeight / 2,
+    });
+    const width = 250;
+    const height = 120;
+    const position = findUnoccupiedPosition(nodesRef.current, viewportCenter, width, height);
+
+    const nodeTypeMap = {
+      project: 'projectNode',
+      task: 'taskNode',
+      idea: 'ideaNode',
+      resource: 'resourceNode',
+    } as const;
+
+    const entityId = `${kind === 'resource' ? 'res' : kind === 'project' ? 'proj' : kind}-${crypto.randomUUID()}`;
+    const createdNode: CanvasNode = {
+      id: `node-${crypto.randomUUID()}`,
+      canvasId,
+      nodeType: nodeTypeMap[kind],
+      entityType: kind,
+      entityId,
+      position,
+      width,
+      height,
+      zIndex: 1,
+      isLocked: false,
+      visualData: { title },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (kind === 'project') {
+      const record: Project = {
+        id: entityId,
+        title,
+        canvasId,
+        status: 'planning',
+        priority: 'medium',
+        technologies: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.transaction('rw', [db.projects, db.canvasNodes], async () => {
+        await db.projects.add(record);
+        await db.canvasNodes.add(createdNode);
+      });
+      history.pushCommand({
+        description: `Create Project "${title}"`,
+        undo: async () => {
+          await db.transaction('rw', [db.projects, db.canvasNodes], async () => {
+            await db.projects.delete(entityId);
+            await db.canvasNodes.delete(createdNode.id);
+          });
+        },
+        redo: async () => {
+          await db.transaction('rw', [db.projects, db.canvasNodes], async () => {
+            await db.projects.put(record);
+            await db.canvasNodes.put(createdNode);
+          });
+        },
+      });
+    } else if (kind === 'task') {
+      const record: Task = {
+        id: entityId,
+        title,
+        canvasId,
+        status: 'todo',
+        priority: 'medium',
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.transaction('rw', [db.tasks, db.canvasNodes], async () => {
+        await db.tasks.add(record);
+        await db.canvasNodes.add(createdNode);
+      });
+      history.pushCommand({
+        description: `Create Task "${title}"`,
+        undo: async () => {
+          await db.transaction('rw', [db.tasks, db.canvasNodes], async () => {
+            await db.tasks.delete(entityId);
+            await db.canvasNodes.delete(createdNode.id);
+          });
+        },
+        redo: async () => {
+          await db.transaction('rw', [db.tasks, db.canvasNodes], async () => {
+            await db.tasks.put(record);
+            await db.canvasNodes.put(createdNode);
+          });
+        },
+      });
+    } else if (kind === 'idea') {
+      const record: Idea = {
+        id: entityId,
+        title,
+        canvasId,
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.transaction('rw', [db.ideas, db.canvasNodes], async () => {
+        await db.ideas.add(record);
+        await db.canvasNodes.add(createdNode);
+      });
+      history.pushCommand({
+        description: `Create Idea "${title}"`,
+        undo: async () => {
+          await db.transaction('rw', [db.ideas, db.canvasNodes], async () => {
+            await db.ideas.delete(entityId);
+            await db.canvasNodes.delete(createdNode.id);
+          });
+        },
+        redo: async () => {
+          await db.transaction('rw', [db.ideas, db.canvasNodes], async () => {
+            await db.ideas.put(record);
+            await db.canvasNodes.put(createdNode);
+          });
+        },
+      });
+    } else {
+      const record: Resource = {
+        id: entityId,
+        title,
+        type: 'link',
+        canvasId,
+        tags: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.transaction('rw', [db.resources, db.canvasNodes], async () => {
+        await db.resources.add(record);
+        await db.canvasNodes.add(createdNode);
+      });
+      history.pushCommand({
+        description: `Create Resource "${title}"`,
+        undo: async () => {
+          await db.transaction('rw', [db.resources, db.canvasNodes], async () => {
+            await db.resources.delete(entityId);
+            await db.canvasNodes.delete(createdNode.id);
+          });
+        },
+        redo: async () => {
+          await db.transaction('rw', [db.resources, db.canvasNodes], async () => {
+            await db.resources.put(record);
+            await db.canvasNodes.put(createdNode);
+          });
+        },
+      });
+    }
+
+    setCenter(position.x + width / 2, position.y + height / 2, {
+      zoom: getZoom(),
+      duration: 380,
+    });
+  };
+
   // Fit into Grid: organize existing nodes into a coherent grid preserving spatial groupings
   const handleFitIntoGrid = useCallback(async () => {
     if (nodesRef.current.length === 0) return;
@@ -389,10 +603,31 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     });
 
     await canvasNodeRepository.batchUpdatePositions(arranged);
-    setTimeout(() => {
-      fitView({ padding: 0.2, duration: 350 });
-    }, 50);
-  }, [dbNodes, history, fitView]);
+
+    // Pan to the center of the arranged elements without changing the current zoom level
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const item of arranged) {
+      const node = nodesRef.current.find((n) => n.id === item.id);
+      const dims = node ? getNodeDimensions(node) : { width: 260, height: 120 };
+      const w = item.width ?? dims.width;
+      const h = item.height ?? dims.height;
+      minX = Math.min(minX, item.position.x);
+      minY = Math.min(minY, item.position.y);
+      maxX = Math.max(maxX, item.position.x + w);
+      maxY = Math.max(maxY, item.position.y + h);
+    }
+
+    if (Number.isFinite(minX) && Number.isFinite(maxX)) {
+      setCenter((minX + maxX) / 2, (minY + maxY) / 2, {
+        zoom: getZoom(),
+        duration: 350,
+      });
+    }
+  }, [dbNodes, history, setCenter, getZoom]);
 
   // Keyboard shortcuts listener
   useEffect(() => {
@@ -512,7 +747,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         return;
       }
 
-      // Delete: Delete or Backspace (atomically deletes linked subcanvas hierarchies & supports full undo)
+      // Delete: Delete or Backspace (atomically deletes linked subcanvases, Kanban boards, and entities with full undo)
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const selected = nodes.filter((n) => n.selected);
         if (selected.length > 0) {
@@ -520,18 +755,60 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
           const toDelete = selected.map((n) => n.id);
           const cachedNodes = dbNodes.filter((dn) => toDelete.includes(dn.id));
 
-          // Capture snapshots of any linked subcanvases before deleting
+          // Capture snapshots of any linked subcanvases, Kanban boards, or domain entities before deleting
           const subCanvasSnapshots: CanvasSubtreeSnapshot[] = [];
+          const deletedKanbanSnapshots: Array<{
+            board: NonNullable<Awaited<ReturnType<typeof kanbanRepository.getBoard>>>;
+            columns: Awaited<ReturnType<typeof kanbanRepository.getColumns>>;
+            cards: Awaited<ReturnType<typeof kanbanRepository.getCards>>;
+          }> = [];
+          const deletedEntities: Array<{
+            table: 'projects' | 'tasks' | 'ideas' | 'notes' | 'resources';
+            record: Record<string, unknown>;
+          }> = [];
+
           for (const dn of cachedNodes) {
-            if (
-              dn.nodeType === 'subCanvasNode' &&
-              typeof dn.visualData?.targetCanvasId === 'string'
-            ) {
-              const snap = await canvasRepository.deleteSubtree(dn.visualData.targetCanvasId);
-              if (snap) {
-                subCanvasSnapshots.push(snap);
-                snap.canvases.forEach((c) => closeTab(c.id));
-                snap.kanbanBoards.forEach((b) => closeTab(b.id));
+            if (dn.nodeType === 'subCanvasNode') {
+              const targetId =
+                (dn.entityType === 'canvas' && dn.entityId) ||
+                (typeof dn.visualData?.targetCanvasId === 'string' ? dn.visualData.targetCanvasId : null);
+              if (targetId) {
+                const snap = await canvasRepository.deleteSubtree(targetId);
+                if (snap) {
+                  subCanvasSnapshots.push(snap);
+                  snap.canvases.forEach((c) => closeTab(c.id));
+                  snap.kanbanBoards.forEach((b) => closeTab(b.id));
+                }
+              }
+            } else if (dn.nodeType === 'kanbanBoardNode') {
+              const boardId =
+                (dn.entityType === 'kanbanBoard' && dn.entityId) ||
+                (typeof dn.visualData?.boardId === 'string' ? dn.visualData.boardId : null);
+              if (boardId) {
+                const board = await kanbanRepository.getBoard(boardId);
+                if (board) {
+                  const columns = await kanbanRepository.getColumns(boardId);
+                  const cards = await kanbanRepository.getCards(boardId);
+                  deletedKanbanSnapshots.push({ board, columns, cards });
+                  closeTab(boardId);
+                  await kanbanRepository.deleteBoard(boardId);
+                }
+              }
+            } else if (dn.entityId) {
+              const tableMap = {
+                project: 'projects',
+                task: 'tasks',
+                idea: 'ideas',
+                note: 'notes',
+                resource: 'resources',
+              } as const;
+              const tableName = tableMap[dn.entityType as keyof typeof tableMap];
+              if (tableName) {
+                const record = await db.table(tableName).get(dn.entityId);
+                if (record) {
+                  deletedEntities.push({ table: tableName, record });
+                  await db.table(tableName).delete(dn.entityId);
+                }
               }
             }
           }
@@ -544,18 +821,32 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
               for (const snap of subCanvasSnapshots) {
                 await canvasRepository.restoreSubtree(snap);
               }
+              for (const kb of deletedKanbanSnapshots) {
+                await db.transaction('rw', [db.kanbanBoards, db.kanbanColumns, db.kanbanCards], async () => {
+                  await db.kanbanBoards.put(kb.board);
+                  if (kb.columns.length > 0) await db.kanbanColumns.bulkPut(kb.columns);
+                  if (kb.cards.length > 0) await db.kanbanCards.bulkPut(kb.cards);
+                });
+              }
+              for (const ent of deletedEntities) {
+                await db.table(ent.table).put(ent.record);
+              }
               if (cachedNodes.length > 0) {
                 await db.canvasNodes.bulkPut(cachedNodes);
               }
             },
             redo: async () => {
               for (const snap of subCanvasSnapshots) {
-                const rootCanvas = snap.canvases[0];
-                if (rootCanvas) {
-                  snap.canvases.forEach((c) => closeTab(c.id));
-                  snap.kanbanBoards.forEach((b) => closeTab(b.id));
-                  await canvasRepository.deleteSubtree(rootCanvas.id);
-                }
+                snap.canvases.forEach((c) => closeTab(c.id));
+                snap.kanbanBoards.forEach((b) => closeTab(b.id));
+                await canvasRepository.deleteSubtree(snap.rootId);
+              }
+              for (const kb of deletedKanbanSnapshots) {
+                closeTab(kb.board.id);
+                await kanbanRepository.deleteBoard(kb.board.id);
+              }
+              for (const ent of deletedEntities) {
+                await db.table(ent.table).delete(ent.record.id as string);
               }
               await canvasNodeRepository.deleteMany(toDelete);
             },
@@ -673,7 +964,9 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         minZoom={0.15}
         maxZoom={3.0}
         proOptions={{ hideAttribution: true }}
-        className="rhea-canvas-engine"
+        className={`rhea-canvas-engine transition-opacity duration-150 ease-out ${
+          isViewportReady ? 'opacity-100' : 'opacity-0'
+        }`}
       >
         {/* Subtle dot pattern background matching warm neutral token */}
         <Background
@@ -717,6 +1010,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         onAddNote={handleAddNote}
         onAddSubCanvas={() => setPromptMode('subcanvas')}
         onAddKanban={() => setPromptMode('kanban')}
+        onAddEntity={(kind) => setPromptMode(kind)}
         canUndo={history.canUndo}
         canRedo={history.canRedo}
         onUndo={history.undo}
@@ -754,6 +1048,40 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         placeholder="e.g. Sprint Backlog"
         defaultValue="Project Board"
         submitLabel="Create Board"
+      />
+
+      <PromptDialog
+        isOpen={
+          promptMode === 'project' ||
+          promptMode === 'task' ||
+          promptMode === 'idea' ||
+          promptMode === 'resource'
+        }
+        onClose={() => setPromptMode(null)}
+        onSubmit={(val) => {
+          if (
+            promptMode === 'project' ||
+            promptMode === 'task' ||
+            promptMode === 'idea' ||
+            promptMode === 'resource'
+          ) {
+            return handleCreateEntity(promptMode, val);
+          }
+        }}
+        title={
+          promptMode === 'project'
+            ? 'New Project'
+            : promptMode === 'task'
+              ? 'New Task'
+              : promptMode === 'idea'
+                ? 'New Idea'
+                : 'New Resource'
+        }
+        description="Creates a workspace entity linked to this canvas. Double-click the node to inspect details."
+        label="Title"
+        placeholder="Enter a concise title..."
+        defaultValue=""
+        submitLabel="Create"
       />
     </div>
   );

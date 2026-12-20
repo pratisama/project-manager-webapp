@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState, useLayoutEffect, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useUIStore } from '@/stores/uiStore';
 import { X, Plus, Folder, LayoutGrid } from 'lucide-react';
@@ -10,6 +10,47 @@ export const TabBar: React.FC = () => {
   const { openTabs, activeTabId, closeTab, setActiveTab, openModal } = useUIStore();
 
   const isDashboard = location.pathname === '/';
+  const activeKey = isDashboard ? '__dashboard__' : activeTabId || '';
+
+  const stripRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Record<string, HTMLElement | null>>({});
+  const [indicator, setIndicator] = useState<{ left: number; width: number; visible: boolean }>({
+    left: 0,
+    width: 0,
+    visible: false,
+  });
+
+  const updateIndicator = () => {
+    const activeEl = itemRefs.current[activeKey];
+    if (activeEl) {
+      setIndicator({
+        left: activeEl.offsetLeft,
+        width: activeEl.offsetWidth,
+        visible: true,
+      });
+    } else {
+      setIndicator((prev) => ({ ...prev, visible: false }));
+    }
+  };
+
+  useLayoutEffect(() => {
+    updateIndicator();
+  }, [activeKey, openTabs]);
+
+  useEffect(() => {
+    const activeEl = itemRefs.current[activeKey];
+    if (activeEl) {
+      activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }, [activeKey]);
+
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const ro = new ResizeObserver(() => updateIndicator());
+    ro.observe(strip);
+    return () => ro.disconnect();
+  }, [activeKey, openTabs]);
 
   const handleTabClick = (tabId: string) => {
     setActiveTab(tabId);
@@ -37,19 +78,37 @@ export const TabBar: React.FC = () => {
   };
 
   return (
-    <div className="flex items-center h-9 border-b border-line-subtle bg-panel px-2 gap-1 overflow-x-auto select-none no-scrollbar shrink-0">
+    <div
+      ref={stripRef}
+      className="relative flex items-center h-9 border-b border-line-subtle bg-panel px-2 gap-1 overflow-x-auto select-none no-scrollbar shrink-0"
+    >
+      {/* Smooth sliding active tab pill */}
+      {indicator.visible && (
+        <div
+          aria-hidden="true"
+          style={{
+            transform: `translate3d(${indicator.left}px, 0, 0)`,
+            width: `${indicator.width}px`,
+          }}
+          className="rhea-tab-pill pointer-events-none absolute top-1 left-0 h-7 rounded bg-base border border-line-subtle shadow-subtle"
+        />
+      )}
+
       {/* Dashboard quick tab / home */}
       <button
+        ref={(el) => {
+          itemRefs.current['__dashboard__'] = el;
+        }}
         onClick={() => {
           setActiveTab('');
           navigate('/');
         }}
         title="Dashboard"
         className={cn(
-          'flex items-center gap-1.5 px-3 h-7 rounded text-xs font-medium transition-colors shrink-0',
+          'relative z-10 flex items-center gap-1.5 px-3 h-7 rounded text-xs font-medium transition-colors duration-150 shrink-0',
           isDashboard
-            ? 'bg-base text-content-primary shadow-subtle border border-line-subtle'
-            : 'text-content-secondary hover:text-content-primary hover:bg-surface'
+            ? 'text-content-primary'
+            : 'text-content-secondary hover:text-content-primary hover:bg-surface/60'
         )}
       >
         <LayoutGrid className="h-3 w-3 text-content-muted" />
@@ -66,12 +125,15 @@ export const TabBar: React.FC = () => {
         return (
           <div
             key={tab.id}
+            ref={(el) => {
+              itemRefs.current[tab.id] = el;
+            }}
             onClick={() => handleTabClick(tab.id)}
             className={cn(
-              'group flex items-center gap-1.5 px-2.5 h-7 rounded text-xs transition-colors cursor-pointer shrink-0 max-w-[190px]',
+              'relative z-10 group flex items-center gap-1.5 px-2.5 h-7 rounded text-xs transition-colors duration-150 cursor-pointer shrink-0 max-w-[190px]',
               isActive
-                ? 'bg-base text-content-primary font-medium border border-line-subtle shadow-subtle'
-                : 'text-content-secondary hover:text-content-primary hover:bg-surface'
+                ? 'text-content-primary font-medium'
+                : 'text-content-secondary hover:text-content-primary hover:bg-surface/60'
             )}
             title={tab.title}
           >

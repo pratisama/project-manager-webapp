@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
+import { taskRepository } from '@/database/repositories/taskRepository';
 import { useUIStore } from '@/stores/uiStore';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,13 +12,27 @@ import {
   Star,
   Clock,
   ArrowRight,
+  FolderKanban,
+  CheckSquare,
+  Square,
+  Lightbulb,
+  Bookmark,
 } from 'lucide-react';
 
 export const DashboardView: React.FC = () => {
   const navigate = useNavigate();
-  const { openModal, openTab, setActiveTab } = useUIStore();
+  const { openModal, openTab, setActiveTab, selectEntity } = useUIStore();
 
   const allCanvases = useLiveQuery(() => db.canvases.toArray(), []) || [];
+  const projects = useLiveQuery(() => db.projects.toArray(), []) || [];
+  const tasks = useLiveQuery(() => db.tasks.toArray(), []) || [];
+  const ideas = useLiveQuery(() => db.ideas.toArray(), []) || [];
+  const resources = useLiveQuery(() => db.resources.toArray(), []) || [];
+
+  const pendingTasks = tasks.filter((t) => t.status !== 'done').slice(0, 5);
+  const activeProjects = projects.filter((p) => p.status !== 'archived').slice(0, 4);
+  const hasEntities =
+    projects.length > 0 || tasks.length > 0 || ideas.length > 0 || resources.length > 0;
 
   const recentCanvases = [...allCanvases]
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -170,6 +185,131 @@ export const DashboardView: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* Workspace Entities Overview (only shown when entities exist) */}
+      {hasEntities && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between pb-1 border-b border-line-subtle">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-content-muted">
+              Workspace Entities
+            </h2>
+            <div className="flex items-center gap-3 text-[11px] text-content-muted font-mono">
+              <span>{projects.length} projects</span>
+              <span>{tasks.length} tasks</span>
+              <span>{ideas.length} ideas</span>
+              <span>{resources.length} resources</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {activeProjects.length > 0 && (
+              <div className="rounded-lg border border-line-subtle bg-panel p-3.5 space-y-2 shadow-subtle">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-muted">
+                  <FolderKanban className="h-3.5 w-3.5 text-accent" />
+                  <span>Projects</span>
+                </div>
+                <div className="divide-y divide-line-subtle/60">
+                  {activeProjects.map((proj) => (
+                    <button
+                      key={proj.id}
+                      onClick={() => {
+                        const target = allCanvases.find((c) => c.id === proj.canvasId);
+                        if (target) handleOpenCanvas(target);
+                        selectEntity({ type: 'project', id: proj.id });
+                      }}
+                      className="w-full flex items-center justify-between py-1.5 text-left text-xs text-content-primary hover:text-accent transition-colors"
+                    >
+                      <span className="truncate">{proj.title}</span>
+                      <span className="text-[10px] font-mono text-content-muted capitalize shrink-0 ml-2">
+                        {proj.status}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {pendingTasks.length > 0 && (
+              <div className="rounded-lg border border-line-subtle bg-panel p-3.5 space-y-2 shadow-subtle">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-muted">
+                  <CheckSquare className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Pending Tasks</span>
+                </div>
+                <div className="divide-y divide-line-subtle/60">
+                  {pendingTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="flex items-center justify-between py-1.5 text-xs"
+                    >
+                      <button
+                        onClick={() => taskRepository.toggleStatus(task.id)}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left text-content-primary hover:text-accent transition-colors"
+                      >
+                        <Square className="h-3.5 w-3.5 text-content-muted shrink-0" />
+                        <span className="truncate">{task.title}</span>
+                      </button>
+                      <span className="text-[10px] font-mono text-content-muted capitalize shrink-0 ml-2">
+                        {task.priority}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {ideas.length > 0 && (
+              <div className="rounded-lg border border-line-subtle bg-panel p-3.5 space-y-2 shadow-subtle">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-muted">
+                  <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Recent Ideas</span>
+                </div>
+                <div className="divide-y divide-line-subtle/60">
+                  {ideas.slice(0, 4).map((idea) => (
+                    <button
+                      key={idea.id}
+                      onClick={() => {
+                        const target = allCanvases.find((c) => c.id === idea.canvasId);
+                        if (target) handleOpenCanvas(target);
+                        selectEntity({ type: 'idea', id: idea.id });
+                      }}
+                      className="w-full flex items-center justify-between py-1.5 text-left text-xs text-content-primary hover:text-accent transition-colors"
+                    >
+                      <span className="truncate">{idea.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {resources.length > 0 && (
+              <div className="rounded-lg border border-line-subtle bg-panel p-3.5 space-y-2 shadow-subtle">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-content-muted">
+                  <Bookmark className="h-3.5 w-3.5 text-blue-500" />
+                  <span>Resources</span>
+                </div>
+                <div className="divide-y divide-line-subtle/60">
+                  {resources.slice(0, 4).map((res) => (
+                    <button
+                      key={res.id}
+                      onClick={() => {
+                        const target = allCanvases.find((c) => c.id === res.canvasId);
+                        if (target) handleOpenCanvas(target);
+                        selectEntity({ type: 'resource', id: res.id });
+                      }}
+                      className="w-full flex items-center justify-between py-1.5 text-left text-xs text-content-primary hover:text-accent transition-colors"
+                    >
+                      <span className="truncate">{res.title}</span>
+                      <span className="text-[10px] font-mono text-content-muted capitalize shrink-0 ml-2">
+                        {res.type}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

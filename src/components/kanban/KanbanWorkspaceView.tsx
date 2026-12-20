@@ -50,6 +50,8 @@ export const KanbanWorkspaceView: React.FC = () => {
   // Dragging & always-on column snapping state
   const boardContainerRef = useRef<HTMLDivElement>(null);
   const columnRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [, setMeasuredTick] = useState(0);
   const [activeDraggingCardId, setActiveDraggingCardId] = useState<string | null>(null);
   const [hoveredColumnId, setHoveredColumnId] = useState<string | null>(null);
   const [snapPreview, setSnapPreview] = useState<{
@@ -88,6 +90,22 @@ export const KanbanWorkspaceView: React.FC = () => {
     });
     setLocalCardPositions(posMap);
   }, [cards]);
+
+  // Trigger one post-render measurement tick when cards change so actual DOM heights are reflected in column sizing
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setMeasuredTick((t) => t + 1);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [cards.length, columns.length]);
+
+  const getCardDimensions = useCallback((card: KanbanCard) => {
+    const el = cardRefs.current[card.id];
+    return {
+      width: el?.offsetWidth || card.width || 250,
+      height: el?.offsetHeight || card.height || 120,
+    };
+  }, []);
 
   // Compute hovered column and non-overlapping snap target in board coordinates
   const computeColumnSnap = useCallback(
@@ -135,24 +153,36 @@ export const KanbanWorkspaceView: React.FC = () => {
         .filter((c) => c.columnId === matchedCol!.id && c.id !== cardId)
         .map((c) => {
           const p = localCardPositions[c.id] || c.position || { x: snapX, y: laneTopY };
+          const dims = getCardDimensions(c);
           return {
             y: Number.isFinite(p.y) ? p.y : laneTopY,
-            h: c.height || 95,
+            h: dims.height,
           };
         })
         .sort((a, b) => a.y - b.y);
 
+      const overlapsAny = (candidateY: number) =>
+        siblings.some(
+          (sib) =>
+            candidateY < sib.y + sib.h + verticalGap &&
+            candidateY + cardHeight + verticalGap > sib.y
+        );
+
       let snapY = desiredY;
-      for (const sib of siblings) {
-        const overlaps = snapY < sib.y + sib.h + verticalGap && snapY + cardHeight + verticalGap > sib.y;
-        if (overlaps) {
-          // Push below the overlapping sibling if closer to bottom, or keep above if it fits
+      if (overlapsAny(desiredY)) {
+        const candidates: number[] = [];
+        for (const sib of siblings) {
           const aboveY = sib.y - cardHeight - verticalGap;
-          if (aboveY >= laneTopY && Math.abs(desiredY - aboveY) < Math.abs(desiredY - (sib.y + sib.h + verticalGap))) {
-            snapY = aboveY;
-          } else {
-            snapY = sib.y + sib.h + verticalGap;
-          }
+          if (aboveY >= laneTopY) candidates.push(aboveY);
+          candidates.push(sib.y + sib.h + verticalGap);
+        }
+        const validCandidates = candidates.filter((y) => y >= laneTopY && !overlapsAny(y));
+        if (validCandidates.length > 0) {
+          validCandidates.sort((a, b) => Math.abs(a - desiredY) - Math.abs(b - desiredY));
+          snapY = validCandidates[0];
+        } else if (siblings.length > 0) {
+          const last = siblings[siblings.length - 1];
+          snapY = Math.max(laneTopY, last.y + last.h + verticalGap);
         }
       }
 
@@ -164,7 +194,7 @@ export const KanbanWorkspaceView: React.FC = () => {
         height: cardHeight,
       };
     },
-    [columns, cards, localCardPositions]
+    [columns, cards, localCardPositions, getCardDimensions]
   );
 
   if (!board) {
@@ -188,8 +218,7 @@ export const KanbanWorkspaceView: React.FC = () => {
     const rawPos = localCardPositions[card.id] || card.position || { x: 30, y: 80 };
     const origX = Number.isFinite(rawPos.x) ? rawPos.x : 30;
     const origY = Number.isFinite(rawPos.y) ? rawPos.y : 80;
-    const cardWidth = card.width || 270;
-    const cardHeight = card.height || 95;
+    const { width: cardWidth, height: cardHeight } = getCardDimensions(card);
 
     dragStartRef.current = {
       cardId: card.id,
@@ -298,25 +327,56 @@ export const KanbanWorkspaceView: React.FC = () => {
     await kanbanRepository.createColumn(board.id, title, 'amber');
   };
 
+  // Compute a non-overlapping slot at the bottom of a specific column
+  const computeColumnBottomSlot = useCallback(
+    (columnId: string, cardWidth: number, excludeCardId?: string) => {
+      const container = boardContainerRef.current;
+      const colEl = columnRefs.current[columnId];
+      const colIndex = Math.max(0, columns.findIndex((c) => c.id === columnId));
+
+      let snapX = colIndex * 314 + 44;
+      let laneTopY = 80;
+
+      if (container && colEl) {
+        const containerRect = container.getBoundingClientRect();
+        const colRect = colEl.getBoundingClientRect();
+        const colContentLeft = colRect.left - containerRect.left + container.scrollLeft;
+        const colContentTop = colRect.top - containerRect.top + container.scrollTop;
+        snapX = Math.round(colContentLeft + Math.max(0, (colRect.width - cardWidth) / 2));
+        laneTopY = Math.round(colContentTop + 56);
+      }
+
+      const verticalGap = 12;
+      const siblings = cards.filter((c) => c.columnId === columnId && c.id !== excludeCardId);
+      let nextY = laneTopY;
+      for (const sib of siblings) {
+        const p = localCardPositions[sib.id] || sib.position;
+        if (!p || !Number.isFinite(p.y)) continue;
+        const dims = getCardDimensions(sib);
+        nextY = Math.max(nextY, Math.round(p.y + dims.height + verticalGap));
+      }
+
+      return { x: snapX, y: nextY };
+    },
+    [columns, cards, localCardPositions, getCardDimensions]
+  );
+
   // Create card
   const handleCreateCard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAddingCardColId || !newCardTitle.trim()) return;
 
-    // Calculate initial position based on column order
-    const colIndex = columns.findIndex((c) => c.id === isAddingCardColId);
-    const colOffset = Math.max(0, colIndex) * 310 + 30;
-    const existingInCol = cards.filter((c) => c.columnId === isAddingCardColId);
-    const yOffset = 80 + existingInCol.length * 110;
+    const cardWidth = 250;
+    const position = computeColumnBottomSlot(isAddingCardColId, cardWidth);
 
     await kanbanRepository.createCard({
       boardId: board.id,
       columnId: isAddingCardColId,
       title: newCardTitle.trim(),
       content: newCardContent.trim() || undefined,
-      position: { x: colOffset, y: yOffset },
-      width: 270,
-      height: 95,
+      position,
+      width: cardWidth,
+      height: 120,
     });
 
     setIsAddingCardColId(null);
@@ -327,10 +387,21 @@ export const KanbanWorkspaceView: React.FC = () => {
   // Save edited card
   const handleSaveCardDetails = async () => {
     if (!editingCard) return;
+    const originalCard = cards.find((c) => c.id === editingCard.id);
+    const columnChanged = originalCard && originalCard.columnId !== editingCard.columnId;
+    const nextPos = columnChanged
+      ? computeColumnBottomSlot(
+          editingCard.columnId,
+          getCardDimensions(originalCard).width,
+          editingCard.id
+        )
+      : undefined;
+
     await kanbanRepository.updateCard(editingCard.id, {
       title: editingCard.title.trim(),
       content: editingCard.content?.trim() || undefined,
       columnId: editingCard.columnId,
+      ...(nextPos ? { position: nextPos } : {}),
     });
     setEditingCard(null);
   };
@@ -391,14 +462,34 @@ export const KanbanWorkspaceView: React.FC = () => {
             const colCards = cards.filter((c) => c.columnId === col.id);
             const isHovered = hoveredColumnId === col.id;
 
+            // Dynamically extend column height so cards never overflow or cover the "Add a task" footer
+            let maxCardBottom = 0;
+            for (const c of colCards) {
+              if (c.id === activeDraggingCardId && hoveredColumnId !== col.id) continue;
+              const p = localCardPositions[c.id] || c.position;
+              if (!p || !Number.isFinite(p.y)) continue;
+              const dims = getCardDimensions(c);
+              maxCardBottom = Math.max(maxCardBottom, p.y + dims.height);
+            }
+            if (snapPreview && snapPreview.columnId === col.id) {
+              maxCardBottom = Math.max(maxCardBottom, snapPreview.y + snapPreview.height);
+            }
+            const columnTopOffset = 24; // p-6 container padding
+            const bottomFooterReserve = 76;
+            const dynamicMinHeight = Math.max(
+              550,
+              Math.ceil(maxCardBottom - columnTopOffset + bottomFooterReserve)
+            );
+
             return (
               <div
                 key={col.id}
                 ref={(el) => {
                   columnRefs.current[col.id] = el;
                 }}
+                style={{ minHeight: `${dynamicMinHeight}px` }}
                 className={cn(
-                  'w-[290px] rounded-xl border p-3.5 flex flex-col min-h-[550px] shadow-subtle shrink-0 transition-colors duration-150',
+                  'w-[290px] rounded-xl border p-3.5 flex flex-col shadow-subtle shrink-0 transition-colors duration-150',
                   isHovered
                     ? 'border-accent/70 bg-accent/5 ring-1 ring-accent/25'
                     : 'border-line-subtle bg-panel/70'
@@ -478,6 +569,9 @@ export const KanbanWorkspaceView: React.FC = () => {
           return (
             <div
               key={card.id}
+              ref={(el) => {
+                cardRefs.current[card.id] = el;
+              }}
               style={{
                 transform: `translate(${pos.x}px, ${pos.y}px)`,
                 width: `${card.width}px`,
@@ -522,7 +616,17 @@ export const KanbanWorkspaceView: React.FC = () => {
                   <select
                     value={card.columnId}
                     onChange={async (e) => {
-                      await kanbanRepository.moveCardToColumn(card.id, e.target.value);
+                      const targetColId = e.target.value;
+                      const dims = getCardDimensions(card);
+                      const nextPos = computeColumnBottomSlot(targetColId, dims.width, card.id);
+                      setLocalCardPositions((prev) => ({
+                        ...prev,
+                        [card.id]: nextPos,
+                      }));
+                      await kanbanRepository.updateCard(card.id, {
+                        columnId: targetColId,
+                        position: nextPos,
+                      });
                     }}
                     className="h-5 px-1 bg-surface border border-line-subtle rounded text-[10px] text-content-secondary focus:outline-none"
                     title="Change Column Status"

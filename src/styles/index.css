@@ -168,3 +168,48 @@
 .react-flow__minimap-mask {
   fill: rgba(0, 0, 0, 0.25) !important;
 }
+
+/* =========================================================================
+   Tab & Route Transitions (Operate-mode continuity)
+   ========================================================================= */
+@keyframes rhea-view-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.rhea-view-enter {
+  animation: rhea-view-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rhea-tab-pill {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease-out;
+  will-change: transform, width;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes rhea-view-enter {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .rhea-view-enter {
+    animation: rhea-view-enter 120ms ease-out both;
+  }
+
+  .rhea-tab-pill {
+    transition: opacity 120ms ease-out;
+  }
+}

@@ -86,6 +86,54 @@ export class RheaDatabase extends Dexie {
         await tx.table('canvasViewports').bulkPut(viewportRecords);
       }
     });
+
+    // Schema definition version 4 (Milestone 3: Stability & Workspace Entities)
+    this.version(4).stores({
+      canvases: 'id, parentId, title, canvasType, isFavorite, updatedAt, createdAt',
+      canvasViewports: 'canvasId, updatedAt',
+      canvasNodes: 'id, canvasId, nodeType, entityType, entityId, isLocked, zIndex, updatedAt',
+      kanbanBoards: 'id, canvasId, title, updatedAt, createdAt',
+      kanbanColumns: 'id, boardId, order',
+      kanbanCards: 'id, boardId, columnId, zIndex, updatedAt, createdAt',
+      projects: 'id, canvasId, status, priority, title, dueDate, updatedAt, createdAt',
+      tasks: 'id, canvasId, projectId, status, priority, title, dueDate, updatedAt, createdAt',
+      ideas: 'id, canvasId, title, updatedAt, createdAt',
+      notes: 'id, canvasId, title, updatedAt, createdAt',
+      resources: 'id, canvasId, type, title, updatedAt, createdAt',
+    }).upgrade(async (tx) => {
+      // 1. Repair any orphaned canvases whose parentId no longer exists
+      const canvases = await tx.table('canvases').toArray();
+      const canvasIds = new Set(canvases.map((c: Canvas) => c.id));
+      for (const c of canvases) {
+        if (c.parentId && !canvasIds.has(c.parentId)) {
+          await tx.table('canvases').update(c.id, { parentId: null });
+        }
+      }
+
+      // 2. Normalize entityType / entityId links on subCanvasNode and kanbanBoardNode
+      const nodes = await tx.table('canvasNodes').toArray();
+      for (const n of nodes) {
+        if (
+          n.nodeType === 'subCanvasNode' &&
+          !n.entityId &&
+          typeof n.visualData?.targetCanvasId === 'string'
+        ) {
+          await tx.table('canvasNodes').update(n.id, {
+            entityType: 'canvas',
+            entityId: n.visualData.targetCanvasId,
+          });
+        } else if (
+          n.nodeType === 'kanbanBoardNode' &&
+          !n.entityId &&
+          typeof n.visualData?.boardId === 'string'
+        ) {
+          await tx.table('canvasNodes').update(n.id, {
+            entityType: 'kanbanBoard',
+            entityId: n.visualData.boardId,
+          });
+        }
+      }
+    });
   }
 }
 

@@ -198,7 +198,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({ canvas, allCanvases, depth }) => {
 
 export const WorkspaceTree: React.FC = () => {
   const allCanvases = useLiveQuery(() => db.canvases.toArray(), []) || [];
-  const rootCanvases = allCanvases.filter((c) => c.parentId === null);
+  const canvasIds = new Set(allCanvases.map((c) => c.id));
+  const rootCanvases = allCanvases.filter((c) => c.parentId === null || !canvasIds.has(c.parentId));
   const openModal = useUIStore((s) => s.openModal);
 
   return (

@@ -1,7 +1,20 @@
 import { db } from '../db';
-import type { Canvas, CanvasNode, CanvasViewportRecord, KanbanBoard, KanbanColumn, KanbanCard } from '@/types/entities';
+import type {
+  Canvas,
+  CanvasNode,
+  CanvasViewportRecord,
+  KanbanBoard,
+  KanbanColumn,
+  KanbanCard,
+  Project,
+  Task,
+  Idea,
+  Note,
+  Resource,
+} from '@/types/entities';
 
 export interface CanvasSubtreeSnapshot {
+  rootId: string;
   canvases: Canvas[];
   canvasNodes: CanvasNode[];
   referencingSubCanvasNodes: CanvasNode[];
@@ -9,6 +22,11 @@ export interface CanvasSubtreeSnapshot {
   kanbanBoards: KanbanBoard[];
   kanbanColumns: KanbanColumn[];
   kanbanCards: KanbanCard[];
+  projects: Project[];
+  tasks: Task[];
+  ideas: Idea[];
+  notes: Note[];
+  resources: Resource[];
 }
 
 export const canvasRepository = {
@@ -61,9 +79,31 @@ export const canvasRepository = {
   },
 
   async update(id: string, updates: Partial<Omit<Canvas, 'id' | 'createdAt'>>): Promise<void> {
-    await db.canvases.update(id, {
-      ...updates,
-      updatedAt: Date.now(),
+    const now = Date.now();
+    await db.transaction('rw', [db.canvases, db.canvasNodes], async () => {
+      await db.canvases.update(id, {
+        ...updates,
+        updatedAt: now,
+      });
+
+      // Keep referencing subCanvasNode titles synchronized when a canvas is renamed
+      if (typeof updates.title === 'string') {
+        const allNodes = await db.canvasNodes.toArray();
+        const refs = allNodes.filter(
+          (n) =>
+            n.nodeType === 'subCanvasNode' &&
+            (n.entityId === id || n.visualData?.targetCanvasId === id)
+        );
+        for (const ref of refs) {
+          await db.canvasNodes.update(ref.id, {
+            visualData: {
+              ...ref.visualData,
+              title: updates.title,
+            },
+            updatedAt: now,
+          });
+        }
+      }
     });
   },
 
@@ -105,8 +145,9 @@ export const canvasRepository = {
       (n) =>
         !idsToCollect.has(n.canvasId) &&
         n.nodeType === 'subCanvasNode' &&
-        typeof n.visualData?.targetCanvasId === 'string' &&
-        idsToCollect.has(n.visualData.targetCanvasId)
+        ((typeof n.visualData?.targetCanvasId === 'string' &&
+          idsToCollect.has(n.visualData.targetCanvasId)) ||
+          (n.entityType === 'canvas' && typeof n.entityId === 'string' && idsToCollect.has(n.entityId)))
     );
 
     const idList = Array.from(idsToCollect);
@@ -124,7 +165,14 @@ export const canvasRepository = {
     const allCards = await db.kanbanCards.toArray();
     const kanbanCards = allCards.filter((card) => boardIds.has(card.boardId));
 
+    const projects = (await db.projects.toArray()).filter((p) => idsToCollect.has(p.canvasId));
+    const tasks = (await db.tasks.toArray()).filter((t) => idsToCollect.has(t.canvasId));
+    const ideas = (await db.ideas.toArray()).filter((i) => idsToCollect.has(i.canvasId));
+    const notes = (await db.notes.toArray()).filter((n) => idsToCollect.has(n.canvasId));
+    const resources = (await db.resources.toArray()).filter((r) => idsToCollect.has(r.canvasId));
+
     return {
+      rootId: id,
       canvases,
       canvasNodes,
       referencingSubCanvasNodes,
@@ -132,6 +180,11 @@ export const canvasRepository = {
       kanbanBoards,
       kanbanColumns,
       kanbanCards,
+      projects,
+      tasks,
+      ideas,
+      notes,
+      resources,
     };
   },
 
@@ -151,6 +204,11 @@ export const canvasRepository = {
         db.kanbanBoards,
         db.kanbanColumns,
         db.kanbanCards,
+        db.projects,
+        db.tasks,
+        db.ideas,
+        db.notes,
+        db.resources,
       ],
       async () => {
         const canvasIds = snapshot.canvases.map((c) => c.id);
@@ -161,6 +219,11 @@ export const canvasRepository = {
         const boardIds = snapshot.kanbanBoards.map((b) => b.id);
         const colIds = snapshot.kanbanColumns.map((c) => c.id);
         const cardIds = snapshot.kanbanCards.map((c) => c.id);
+        const projectIds = snapshot.projects.map((p) => p.id);
+        const taskIds = snapshot.tasks.map((t) => t.id);
+        const ideaIds = snapshot.ideas.map((i) => i.id);
+        const noteIds = snapshot.notes.map((n) => n.id);
+        const resourceIds = snapshot.resources.map((r) => r.id);
 
         if (canvasIds.length > 0) {
           await db.canvases.bulkDelete(canvasIds);
@@ -172,6 +235,11 @@ export const canvasRepository = {
         if (boardIds.length > 0) await db.kanbanBoards.bulkDelete(boardIds);
         if (colIds.length > 0) await db.kanbanColumns.bulkDelete(colIds);
         if (cardIds.length > 0) await db.kanbanCards.bulkDelete(cardIds);
+        if (projectIds.length > 0) await db.projects.bulkDelete(projectIds);
+        if (taskIds.length > 0) await db.tasks.bulkDelete(taskIds);
+        if (ideaIds.length > 0) await db.ideas.bulkDelete(ideaIds);
+        if (noteIds.length > 0) await db.notes.bulkDelete(noteIds);
+        if (resourceIds.length > 0) await db.resources.bulkDelete(resourceIds);
       }
     );
 
@@ -191,6 +259,11 @@ export const canvasRepository = {
         db.kanbanBoards,
         db.kanbanColumns,
         db.kanbanCards,
+        db.projects,
+        db.tasks,
+        db.ideas,
+        db.notes,
+        db.resources,
       ],
       async () => {
         if (snapshot.canvases.length > 0) {
@@ -213,6 +286,21 @@ export const canvasRepository = {
         }
         if (snapshot.kanbanCards.length > 0) {
           await db.kanbanCards.bulkPut(snapshot.kanbanCards);
+        }
+        if (snapshot.projects?.length > 0) {
+          await db.projects.bulkPut(snapshot.projects);
+        }
+        if (snapshot.tasks?.length > 0) {
+          await db.tasks.bulkPut(snapshot.tasks);
+        }
+        if (snapshot.ideas?.length > 0) {
+          await db.ideas.bulkPut(snapshot.ideas);
+        }
+        if (snapshot.notes?.length > 0) {
+          await db.notes.bulkPut(snapshot.notes);
+        }
+        if (snapshot.resources?.length > 0) {
+          await db.resources.bulkPut(snapshot.resources);
         }
       }
     );
