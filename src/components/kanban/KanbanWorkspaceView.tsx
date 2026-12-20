@@ -197,6 +197,40 @@ export const KanbanWorkspaceView: React.FC = () => {
     [columns, cards, localCardPositions, getCardDimensions]
   );
 
+  // Compute a non-overlapping slot at the bottom of a specific column
+  const computeColumnBottomSlot = useCallback(
+    (columnId: string, cardWidth: number, excludeCardId?: string) => {
+      const container = boardContainerRef.current;
+      const colEl = columnRefs.current[columnId];
+      const colIndex = Math.max(0, columns.findIndex((c) => c.id === columnId));
+
+      let snapX = colIndex * 314 + 44;
+      let laneTopY = 80;
+
+      if (container && colEl) {
+        const containerRect = container.getBoundingClientRect();
+        const colRect = colEl.getBoundingClientRect();
+        const colContentLeft = colRect.left - containerRect.left + container.scrollLeft;
+        const colContentTop = colRect.top - containerRect.top + container.scrollTop;
+        snapX = Math.round(colContentLeft + Math.max(0, (colRect.width - cardWidth) / 2));
+        laneTopY = Math.round(colContentTop + 56);
+      }
+
+      const verticalGap = 12;
+      const siblings = cards.filter((c) => c.columnId === columnId && c.id !== excludeCardId);
+      let nextY = laneTopY;
+      for (const sib of siblings) {
+        const p = localCardPositions[sib.id] || sib.position;
+        if (!p || !Number.isFinite(p.y)) continue;
+        const dims = getCardDimensions(sib);
+        nextY = Math.max(nextY, Math.round(p.y + dims.height + verticalGap));
+      }
+
+      return { x: snapX, y: nextY };
+    },
+    [columns, cards, localCardPositions, getCardDimensions]
+  );
+
   if (!board) {
     return (
       <div className="flex flex-col items-center justify-center h-full p-8 text-center text-content-muted">
@@ -326,40 +360,6 @@ export const KanbanWorkspaceView: React.FC = () => {
   const handleAddColumn = async (title: string) => {
     await kanbanRepository.createColumn(board.id, title, 'amber');
   };
-
-  // Compute a non-overlapping slot at the bottom of a specific column
-  const computeColumnBottomSlot = useCallback(
-    (columnId: string, cardWidth: number, excludeCardId?: string) => {
-      const container = boardContainerRef.current;
-      const colEl = columnRefs.current[columnId];
-      const colIndex = Math.max(0, columns.findIndex((c) => c.id === columnId));
-
-      let snapX = colIndex * 314 + 44;
-      let laneTopY = 80;
-
-      if (container && colEl) {
-        const containerRect = container.getBoundingClientRect();
-        const colRect = colEl.getBoundingClientRect();
-        const colContentLeft = colRect.left - containerRect.left + container.scrollLeft;
-        const colContentTop = colRect.top - containerRect.top + container.scrollTop;
-        snapX = Math.round(colContentLeft + Math.max(0, (colRect.width - cardWidth) / 2));
-        laneTopY = Math.round(colContentTop + 56);
-      }
-
-      const verticalGap = 12;
-      const siblings = cards.filter((c) => c.columnId === columnId && c.id !== excludeCardId);
-      let nextY = laneTopY;
-      for (const sib of siblings) {
-        const p = localCardPositions[sib.id] || sib.position;
-        if (!p || !Number.isFinite(p.y)) continue;
-        const dims = getCardDimensions(sib);
-        nextY = Math.max(nextY, Math.round(p.y + dims.height + verticalGap));
-      }
-
-      return { x: snapX, y: nextY };
-    },
-    [columns, cards, localCardPositions, getCardDimensions]
-  );
 
   // Create card
   const handleCreateCard = async (e: React.FormEvent) => {

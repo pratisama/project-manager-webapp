@@ -8,6 +8,7 @@ import {
   useReactFlow,
   useNodesState,
   type Node,
+  type OnNodesChange,
   type OnNodeDrag,
   SelectionMode,
 } from '@xyflow/react';
@@ -46,7 +47,7 @@ interface CanvasEngineProps {
 }
 
 const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
-  const { screenToFlowPosition, fitView, setViewport, setCenter, getZoom, zoomIn, zoomOut } = useReactFlow();
+  const { screenToFlowPosition, fitView, setViewport, setCenter, getZoom, zoomIn, zoomOut, zoomTo } = useReactFlow();
   const { openTab, setActiveTab, closeTab } = useUIStore();
   const history = useCanvasHistory();
 
@@ -111,7 +112,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     setAlignmentGuides([]);
   }, [canvasId, history.clear]);
 
-  // Restore persistent camera viewport from database
+  // Restore persistent camera viewport from database (new canvases default to 100% zoom)
   useEffect(() => {
     let isCancelled = false;
     setIsViewportReady(false);
@@ -122,7 +123,15 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         setViewport({ x: saved.x, y: saved.y, zoom: saved.zoom }, { duration: 0 });
         setZoomLevel(saved.zoom);
       } else {
-        fitView({ padding: 0.25, duration: 0 });
+        const existingNodes = await db.canvasNodes.where('canvasId').equals(canvasId).toArray();
+        if (isCancelled) return;
+        if (existingNodes.length === 0) {
+          setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 0 });
+          setZoomLevel(1);
+        } else {
+          fitView({ padding: 0.25, maxZoom: 1, duration: 0 });
+          setZoomLevel(Math.min(1, getZoom() || 1));
+        }
       }
       requestAnimationFrame(() => {
         if (!isCancelled) setIsViewportReady(true);
@@ -132,7 +141,85 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
     return () => {
       isCancelled = true;
     };
-  }, [canvasId, setViewport, fitView]);
+  }, [canvasId, setViewport, fitView, getZoom]);
+
+  // Reconcile any child canvases (e.g. created from sidebar/modal) so they always appear as subCanvasNodes here
+  useEffect(() => {
+    let isCancelled = false;
+    async function syncChildCanvases() {
+      const [childCanvases, existingNodes] = await Promise.all([
+        db.canvases.where('parentId').equals(canvasId).toArray(),
+        db.canvasNodes.where('canvasId').equals(canvasId).toArray(),
+      ]);
+      if (isCancelled || childCanvases.length === 0) return;
+
+      const linkedIds = new Set(
+        existingNodes
+          .filter((n) => n.nodeType === 'subCanvasNode')
+          .map((n) =>
+            n.entityType === 'canvas' && n.entityId
+              ? n.entityId
+              : typeof n.visualData?.targetCanvasId === 'string'
+                ? n.visualData.targetCanvasId
+                : null
+          )
+          .filter((id): id is string => Boolean(id))
+      );
+
+      const missing = childCanvases.filter((c) => !linkedIds.has(c.id));
+      if (missing.length === 0) return;
+
+      const rfLike = existingNodes.map((n) => ({
+        id: n.id,
+        position: n.position,
+        width: n.width ?? 260,
+        height: n.height ?? 110,
+        data: {},
+      }));
+
+      const now = Date.now();
+      const newNodes: CanvasNode[] = [];
+      for (const child of missing) {
+        const position = findUnoccupiedPosition(rfLike, { x: 240, y: 180 }, 260, 100);
+        const node: CanvasNode = {
+          id: `node-${crypto.randomUUID()}`,
+          canvasId,
+          nodeType: 'subCanvasNode',
+          entityType: 'canvas',
+          entityId: child.id,
+          position,
+          width: 260,
+          height: 100,
+          zIndex: 1,
+          isLocked: false,
+          visualData: {
+            title: child.title,
+            content: child.description,
+            targetCanvasId: child.id,
+            childCount: 0,
+          },
+          createdAt: now,
+          updatedAt: now,
+        };
+        newNodes.push(node);
+        rfLike.push({
+          id: node.id,
+          position,
+          width: 260,
+          height: 100,
+          data: {},
+        });
+      }
+
+      if (!isCancelled && newNodes.length > 0) {
+        await db.canvasNodes.bulkAdd(newNodes);
+      }
+    }
+    syncChildCanvases();
+    return () => {
+      isCancelled = true;
+    };
+  }, [canvasId]);
 
   // Map Dexie CanvasNodes to React Flow nodes (skip overwriting mid-drag)
   useEffect(() => {
@@ -149,11 +236,59 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
       },
       width: dn.width,
       height: dn.height,
+      style: {
+        ...(dn.width !== undefined ? { width: dn.width } : {}),
+        ...(dn.height !== undefined ? { height: dn.height } : {}),
+      },
       zIndex: dn.zIndex || 1,
       draggable: !dn.isLocked && !isHandMode,
     }));
     setNodes(rfNodes);
   }, [dbNodes, isHandMode]);
+
+  // Persist node resize dimensions when NodeResizer finishes resizing (resizing === false)
+  const handleNodesChange: OnNodesChange<Node> = useCallback(
+    (changes) => {
+      onNodesChange(changes);
+
+      for (const change of changes) {
+        if (
+          change.type === 'dimensions' &&
+          change.resizing === false &&
+          change.dimensions
+        ) {
+          const nextW = Math.round(change.dimensions.width);
+          const nextH = Math.round(change.dimensions.height);
+          const orig = dbNodes.find((dn) => dn.id === change.id);
+          const prevW = orig?.width;
+          const prevH = orig?.height;
+
+          if (prevW !== nextW || prevH !== nextH) {
+            history.pushCommand({
+              description: 'Resize node',
+              undo: async () => {
+                await canvasNodeRepository.update(change.id, {
+                  width: prevW,
+                  height: prevH,
+                });
+              },
+              redo: async () => {
+                await canvasNodeRepository.update(change.id, {
+                  width: nextW,
+                  height: nextH,
+                });
+              },
+            });
+            void canvasNodeRepository.update(change.id, {
+              width: nextW,
+              height: nextH,
+            });
+          }
+        }
+      }
+    },
+    [onNodesChange, dbNodes, history]
+  );
 
   const onNodeDragStart: OnNodeDrag = useCallback(() => {
     isDraggingNodeRef.current = true;
@@ -949,7 +1084,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
       <ReactFlow
         nodes={nodes}
         nodeTypes={nodeTypes}
-        onNodesChange={onNodesChange}
+        onNodesChange={handleNodesChange}
         onNodeDragStart={onNodeDragStart}
         onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
@@ -964,15 +1099,15 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         minZoom={0.15}
         maxZoom={3.0}
         proOptions={{ hideAttribution: true }}
-        className={`rhea-canvas-engine transition-opacity duration-150 ease-out ${
-          isViewportReady ? 'opacity-100' : 'opacity-0'
+        className={`rhea-canvas-engine ${
+          isViewportReady ? 'rhea-canvas-ready' : 'rhea-canvas-loading'
         }`}
       >
-        {/* Subtle dot pattern background matching warm neutral token */}
+        {/* Subtle dot pattern background scaling cleanly with zoom */}
         <Background
           variant={BackgroundVariant.Dots}
-          gap={24}
-          size={1.5}
+          gap={zoomLevel < 0.3 ? 72 : zoomLevel < 0.6 ? 48 : 24}
+          size={Math.min(6, Math.max(1.5, 1.35 / Math.max(zoomLevel, 0.15)))}
           color="var(--color-dot-grid)"
         />
 
@@ -1005,6 +1140,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
 
       {/* Floating Canvas Toolbar */}
       <CanvasToolbar
+        key={canvasId}
         isHandMode={isHandMode}
         onToggleHandMode={() => setIsHandMode(!isHandMode)}
         onAddNote={handleAddNote}
@@ -1017,6 +1153,7 @@ const CanvasEngineInner: React.FC<CanvasEngineProps> = ({ canvasId }) => {
         onRedo={history.redo}
         onZoomIn={() => zoomIn({ duration: 200 })}
         onZoomOut={() => zoomOut({ duration: 200 })}
+        onResetZoom={() => zoomTo(1, { duration: 200 })}
         onFitView={() => fitView({ padding: 0.2, duration: 250 })}
         onFitIntoGrid={handleFitIntoGrid}
         canFitIntoGrid={nodes.length > 1}

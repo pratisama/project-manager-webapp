@@ -33,6 +33,7 @@ interface CanvasToolbarProps {
   onRedo: () => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
+  onResetZoom: () => void;
   onFitView: () => void;
   onFitIntoGrid: () => void;
   canFitIntoGrid?: boolean;
@@ -54,6 +55,7 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
   onRedo,
   onZoomIn,
   onZoomOut,
+  onResetZoom,
   onFitView,
   onFitIntoGrid,
   canFitIntoGrid = true,
@@ -76,7 +78,8 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
   }, [entityMenuOpen]);
 
   return (
-    <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 p-1.5 rounded-xl border border-line-subtle bg-panel/95 backdrop-blur-md shadow-dropdown text-content-primary select-none animate-fade-in">
+    <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 select-none">
+      <div className="rhea-dock-popup flex items-center gap-1.5 p-1.5 rounded-xl border border-line-subtle bg-panel/95 backdrop-blur-md shadow-dropdown text-content-primary">
       {/* Hand / Pointer Tool Mode */}
       <button
         onClick={onToggleHandMode}
@@ -210,9 +213,14 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
         <ZoomOut className="h-4 w-4" />
       </button>
 
-      <span className="font-mono text-xs text-content-muted px-1 min-w-[42px] text-center">
+      <button
+        onClick={onResetZoom}
+        title="Reset Zoom to 100%"
+        aria-label="Reset Zoom to 100%"
+        className="font-mono text-xs text-content-muted hover:text-content-primary hover:bg-surface-hover rounded px-1.5 py-1 min-w-[44px] text-center transition-colors"
+      >
         {Math.round(zoomLevel * 100)}%
-      </span>
+      </button>
 
       <button
         onClick={onZoomIn}
@@ -253,6 +261,7 @@ export const CanvasToolbar: React.FC<CanvasToolbarProps> = ({
       >
         <Map className="h-4 w-4" />
       </button>
+      </div>
     </div>
   );
 };

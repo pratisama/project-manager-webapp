@@ -187,6 +187,47 @@
   animation: rhea-view-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* Fade only the React Flow viewport/nodes so the bg-base canvas never flashes */
+.rhea-canvas-loading .react-flow__viewport {
+  opacity: 0;
+}
+
+.rhea-canvas-ready .react-flow__viewport {
+  opacity: 1;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Smooth minimal pop-up entrance for the bottom dock on tab switch */
+@keyframes rhea-dock-popup {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.rhea-dock-popup {
+  animation: rhea-dock-popup 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes rhea-dock-popup {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .rhea-dock-popup {
+    animation: rhea-dock-popup 120ms ease-out both;
+  }
+}
+
 .rhea-tab-pill {
   transition:
     transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
