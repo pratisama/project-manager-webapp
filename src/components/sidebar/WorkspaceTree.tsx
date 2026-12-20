@@ -5,6 +5,7 @@ import { db } from '@/database/db';
 import { canvasRepository } from '@/database/repositories/canvasRepository';
 import { useUIStore } from '@/stores/uiStore';
 import { TreeContextMenu, type ContextMenuPosition } from './TreeContextMenu';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import type { Canvas } from '@/types/entities';
 import {
   ChevronRight,
@@ -29,6 +30,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({ canvas, allCanvases, depth }) => {
   const [isRenaming, setIsRenaming] = useState<boolean>(false);
   const [renameValue, setRenameValue] = useState<string>(canvas.title);
   const [contextMenuPos, setContextMenuPos] = useState<ContextMenuPosition | null>(null);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   const children = allCanvases.filter((c) => c.parentId === canvas.id);
@@ -68,9 +70,15 @@ const TreeNode: React.FC<TreeNodeProps> = ({ canvas, allCanvases, depth }) => {
   };
 
   const handleDelete = async () => {
-    if (window.confirm(`Delete canvas "${canvas.title}" and its child workspaces?`)) {
+    const snapshot = await canvasRepository.delete(canvas.id);
+    if (snapshot) {
+      snapshot.canvases.forEach((c) => closeTab(c.id));
+      snapshot.kanbanBoards.forEach((b) => closeTab(b.id));
+      const deletedCurrent =
+        isActive || snapshot.canvases.some((c) => location.pathname === `/canvas/${c.id}`);
+      if (deletedCurrent) navigate('/');
+    } else {
       closeTab(canvas.id);
-      await canvasRepository.delete(canvas.id);
       if (isActive) navigate('/');
     }
   };
@@ -172,16 +180,26 @@ const TreeNode: React.FC<TreeNodeProps> = ({ canvas, allCanvases, depth }) => {
           onClose={() => setContextMenuPos(null)}
           onNewSubCanvas={() => openModal('quick-create', { type: 'canvas', canvasId: canvas.id })}
           onRename={() => setIsRenaming(true)}
-          onDelete={handleDelete}
+          onDelete={() => setIsDeleteConfirmOpen(true)}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={isDeleteConfirmOpen}
+        onClose={() => setIsDeleteConfirmOpen(false)}
+        onConfirm={handleDelete}
+        title={`Delete "${canvas.title}"?`}
+        description="This will remove the canvas, its child workspaces, and any linked nodes."
+        confirmLabel="Delete Canvas"
+      />
     </div>
   );
 };
 
 export const WorkspaceTree: React.FC = () => {
   const allCanvases = useLiveQuery(() => db.canvases.toArray(), []) || [];
-  const rootCanvases = allCanvases.filter((c) => c.parentId === null);
+  const canvasIds = new Set(allCanvases.map((c) => c.id));
+  const rootCanvases = allCanvases.filter((c) => c.parentId === null || !canvasIds.has(c.parentId));
   const openModal = useUIStore((s) => s.openModal);
 
   return (

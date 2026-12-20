@@ -1,6 +1,8 @@
 import React from 'react';
 import { type NodeProps, NodeResizer } from '@xyflow/react';
 import { useNavigate } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '@/database/db';
 import { useUIStore } from '@/stores/uiStore';
 import { Folder, ExternalLink, Lock } from 'lucide-react';
 import { cn } from '@/utils/cn';
@@ -22,6 +24,17 @@ export const SubCanvasNode: React.FC<NodeProps> = ({
   const nodeData = data as unknown as SubCanvasNodeData;
   const navigate = useNavigate();
   const { openTab, setActiveTab } = useUIStore();
+
+  const liveSubItemCount = useLiveQuery(async () => {
+    if (!nodeData.targetCanvasId) return undefined;
+    const [nodesCount, childCanvasCount] = await Promise.all([
+      db.canvasNodes.where('canvasId').equals(nodeData.targetCanvasId).count(),
+      db.canvases.where('parentId').equals(nodeData.targetCanvasId).count(),
+    ]);
+    return Math.max(nodesCount, childCanvasCount);
+  }, [nodeData.targetCanvasId]);
+
+  const displayCount = liveSubItemCount ?? nodeData.childCount;
 
   const handleOpenWorkspace = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -92,7 +105,9 @@ export const SubCanvasNode: React.FC<NodeProps> = ({
       {/* Footer */}
       <div className="flex items-center justify-between pt-2 border-t border-line-subtle/60 mt-auto">
         <span className="text-[10px] text-content-muted font-mono">
-          {nodeData.childCount !== undefined ? `${nodeData.childCount} sub-items` : 'Workspace'}
+          {displayCount !== undefined
+            ? `${displayCount} ${displayCount === 1 ? 'sub-item' : 'sub-items'}`
+            : 'Workspace'}
         </span>
         <button
           onClick={handleOpenWorkspace}

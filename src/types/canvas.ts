@@ -3,7 +3,11 @@ export type CanvasNodeType =
   | 'textNoteNode'
   | 'cardNode'
   | 'kanbanBoardNode'
-  | 'groupFrameNode';
+  | 'groupFrameNode'
+  | 'projectNode'
+  | 'taskNode'
+  | 'ideaNode'
+  | 'resourceNode';
 
 export type DomainEntityType =
   | 'canvas'
@@ -11,6 +15,8 @@ export type DomainEntityType =
   | 'task'
   | 'project'
   | 'note'
+  | 'idea'
+  | 'resource'
   | 'none';
 
 export interface CanvasViewportRecord {

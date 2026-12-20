@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/database/db';
-import { canvasRepository } from '@/database/repositories/canvasRepository';
+import { findUnoccupiedPosition } from '@/utils/canvasLayout';
 import { useUIStore } from '@/stores/uiStore';
 import { Dialog } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Textarea } from '@/components/ui/input';
+import type { Canvas, CanvasNode } from '@/types/entities';
 
 export const QuickCreateModal: React.FC = () => {
   const { activeModal, closeModal, quickCreateOptions, openTab, setActiveTab } = useUIStore();
@@ -44,13 +45,60 @@ export const QuickCreateModal: React.FC = () => {
     setError('');
 
     try {
-      const newCanvas = await canvasRepository.create({
+      const now = Date.now();
+      const newCanvasId = `canvas-${crypto.randomUUID()}`;
+      const parentId = selectedCanvasId || null;
+      const newCanvas: Canvas = {
+        id: newCanvasId,
         title: title.trim(),
         description: description.trim() || undefined,
-        parentId: selectedCanvasId || null,
+        parentId,
+        canvasType: 'freeform',
         color: '#d97706',
         icon: 'Folder',
-      });
+        isFavorite: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      if (parentId) {
+        const parentNodes = await db.canvasNodes.where('canvasId').equals(parentId).toArray();
+        const rfLikeNodes = parentNodes.map((n) => ({
+          id: n.id,
+          position: n.position,
+          width: n.width ?? 260,
+          height: n.height ?? 110,
+          data: {},
+        }));
+        const position = findUnoccupiedPosition(rfLikeNodes, { x: 240, y: 180 }, 260, 100);
+        const subNode: CanvasNode = {
+          id: `node-${crypto.randomUUID()}`,
+          canvasId: parentId,
+          nodeType: 'subCanvasNode',
+          entityType: 'canvas',
+          entityId: newCanvasId,
+          position,
+          width: 260,
+          height: 100,
+          zIndex: 1,
+          isLocked: false,
+          visualData: {
+            title: newCanvas.title,
+            content: newCanvas.description,
+            targetCanvasId: newCanvasId,
+            childCount: 0,
+          },
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        await db.transaction('rw', [db.canvases, db.canvasNodes], async () => {
+          await db.canvases.add(newCanvas);
+          await db.canvasNodes.add(subNode);
+        });
+      } else {
+        await db.canvases.add(newCanvas);
+      }
 
       // Auto open new canvas as a tab
       openTab({ id: newCanvas.id, title: newCanvas.title });
